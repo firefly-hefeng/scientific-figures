@@ -1,0 +1,4 @@
+interface:
+  display_name: "科研绘图与主图拼版"
+  short_description: "从原始数据绘制可复现的统计图、组学图与可编辑多分面学术主图"
+  default_prompt: "用 $scientific-figures 根据项目数据制作可编辑科研图并逐图复核。"

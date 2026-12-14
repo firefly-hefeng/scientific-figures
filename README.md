@@ -23,9 +23,14 @@
   <a href="SKILL.md"><img src="docs/badges/guide-zh.svg" height="24" alt="技能规范"></a>
 </p>
 
-**科学配色**　从 [8 组色板](references/palettes.png) 中选色，同一组别跨图同色。连续量用顺序色阶，相对基线的增减用发散色阶。<br>
+本skill涵盖了图表设计、绘制和组图拼接的完整工作流，可以接入科研/汇报/展示等场景制图的任一阶段，并通过学习顶尖期刊中代表性图表绘制特点和工作流，达到发表级的美观程度和质量。同时产出矢量可编辑图表，可以便捷衔接后续改进和优化。
+
+**科学配色**　从提取自alphafold等顶级刊物代表性图表 [8 组色板](references/palettes.png) 中选色，同一组别跨图同色。连续量用顺序色阶，相对基线的增减用发散色阶。<br>
 **分层绘图**　用代码从原始数据绘制散点、置信带和边缘分布。插画的轮廓、纹理与标注可分别编辑。<br>
-**精细拼版**　按毫米定位子图，逐行对齐热图、山脊图和森林图。跨行、跨列组合时保留坐标范围与色阶。
+**精细拼版**　按毫米定位子图，逐行对齐热图、山脊图和森林图等数据驱动型子图。跨行、跨列组合时保留坐标范围与色阶。解决agent机械分区排版问题。<br>
+**风格控制**  固定了来自顶级刊物代表性图表的隐性经验，比如极少图注、淡黑色细线勾线、子图的二次面板扩充、可视化素材与固定统计图表的拼接。
+
+更多效果，请试试看✨~
 
 ---
 
@@ -70,6 +75,19 @@
 Scientific Figures 采用 [Agent Skills](https://agentskills.io/specification) 格式。绘图规范、参考图、示例数据和脚本随技能一起安装。各客户端共用同一份 [SKILL.md](SKILL.md)。
 
 ### 安装
+直接复制如下部分给agent：
+```text
+请从 https://github.com/firefly-hefeng/scientific-figures
+为当前项目安装 scientific-figures 技能。
+
+先检查是否已有可用的同名技能。若已安装，请直接复用并保留本地修改。
+若未安装，请把完整仓库安装到你支持的项目级技能目录，
+确保 scientific-figures 文件夹下直接包含 SKILL.md。
+
+请读取 SKILL.md，检查 scripts/render.py、references/palettes.png
+和 requirements.txt 是否齐全。告诉我安装路径、验证结果、
+是否需要开启新会话，并给我一条可以直接试用的绘图指令。
+```
 
 在项目目录中运行 [Skills CLI](https://github.com/vercel-labs/skills)，按提示选择要使用的 Agent 和安装范围。
 

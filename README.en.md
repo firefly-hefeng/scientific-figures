@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/cover.png" width="100%" alt="Scientific Figures. A coral-red firefly mascot with mint wings lights up a field of dotted curves against black.">
+  <img src="docs/cover.png" width="100%" alt="Scientific Figures. Cyan light traces a firefly’s wings against black. Its green glow illuminates a field of dotted curves.">
 </p>
 
 <p align="center">
@@ -131,6 +131,6 @@ Explore the [production notes in Chinese](references/production.md), [eight pale
 - Figures 01 and 04 use the same 24 simulated pairs to demonstrate statistical graphics.
 - Figure 02 uses a [CMMI image distributed with scikit-image](scripts/examples/v4/source.txt). Bars measure source pixels. All windows come from one field. See the [upstream notices](scripts/examples/v4/LICENSE.txt).
 - Figure 03 is a programmatic illustration independent of the field in figure 02. The anatomical reference is the [University of Michigan histology teaching material](https://open.umich.edu/sites/default/files/downloads/01.14.09-hist-velkey-intestines.pdf#page=46).
-- Our original firefly mascot takes inspiration from the simple shapes of [OpenClaw](https://openclaw.ai/). The cover is AI-generated. The four scientific plates are reproducible from the supplied code.
+- The firefly masthead is AI-generated cover art. The four scientific plates are reproducible from the supplied code.
 
 <p align="center"><sub>Scientific Figures　 ·　 <a href="https://github.com/firefly-hefeng">firefly-hefeng</a></sub></p>

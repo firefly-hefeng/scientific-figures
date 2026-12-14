@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="112" height="36" viewBox="0 0 112 36" role="img" aria-label="下载 ZIP">
+  <title>下载 ZIP</title>
+  <rect x=".5" y=".5" width="111" height="35" rx="9" fill="#F6C67D" stroke="#DC9C4D"/>
+  <g transform="translate(13.0 8.5) scale(.86)" stroke="#573312" color="#573312" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M11 2v11M6.5 9l4.5 4.5L15.5 9M3 14v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></g>
+  <text x="41.0" y="23" fill="#28231D" font-size="14" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600">下载 ZIP</text>
+</svg>

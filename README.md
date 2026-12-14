@@ -3,45 +3,51 @@
 </p>
 
 <p align="center">
-  <strong>面向 Codex 的科研绘图与主图拼版技能</strong><br>
-  <sub>V4　·　统计图　 /　显微影像　 /　科学插画　 /　多分面主图</sub>
+  <strong>用代码绘制统计图与科学插画，按印刷尺寸拼成可编辑的论文主图。</strong><br>
+  <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
 <p align="center">
-  <a href="README.en.md">English</a>　 ·　<a href="#gallery">作品</a>　 ·　<a href="#install">安装</a>　 ·　<a href="#reproduce">复现</a>　 ·　<a href="SKILL.md">技能规范</a>
+  <a href="#install"><img src="docs/buttons/install-zh.svg" height="36" alt="安装技能"></a>&nbsp;
+  <a href="#reproduce"><img src="docs/buttons/render-zh.svg" height="36" alt="复现示例"></a>&nbsp;
+  <a href="references/palettes.png"><img src="docs/buttons/colors-zh.svg" height="36" alt="配色参考"></a>&nbsp;
+  <a href="https://github.com/firefly-hefeng/scientific-figures/archive/refs/heads/main.zip"><img src="docs/buttons/download-zh.svg" height="36" alt="下载 ZIP"></a>&nbsp;
+  <a href="README.en.md"><img src="docs/buttons/language-zh.svg" height="36" alt="English"></a>
+</p>
+
+<p align="center">
+  <a href="#gallery">统计绘图</a>　·　<a href="#details">细节控制</a>　·　<a href="#illustration">素材生成</a>　·　<a href="#layout">复杂拼版</a>　·　<a href="SKILL.md">技能规范</a>
 </p>
 
 ---
 
 <a id="gallery"></a>
 
-## 01　沿着一行读数据
-
-选中下图的 **F01**，从左往右看。热图里是 24 对观测的变化，山脊图把变化排成分布，森林图给出均值和 95% 置信区间。视线移到下方的 **e**，还能逐对查看原始数值。
+## 01　常见统计图绘制效果展示
 
 [![配对数据主图，包含共享行序的热图、山脊图和森林图，以及关联网络、配对观测和回归图](references/V4-F1.png)](docs/plates/F1.pdf)
 
 **模拟数据**　·　[查看 PDF](docs/plates/F1.pdf)　 [分层 SVG](docs/plates/F1.svg)　 [原始表](scripts/examples/pairs.csv)　 [绘图代码](scripts/examples/v4/quant.py)
 
-## 02　把一条曲线放回组织中
+<a id="details"></a>
 
-在 **b** 找到窗口 Ⅱ。它对应 **c** 中间的裁片、**d** 中间的灰色区间和 **e** 中间的直方图。三幅直方图共用分箱与坐标范围，每个窗口各含 1,024 个像素。
+## 02　图表细节控制效果展示
 
 [![同一张结肠免疫组化图像的三个窗口、RGB 扫描线与直方图](references/V4-F2.png)](docs/plates/F2.pdf)
 
 **显微影像**　·　[查看 PDF](docs/plates/F2.pdf)　 [分层 SVG](docs/plates/F2.svg)　 [原图](scripts/examples/v4/ihc.png)　 [绘图代码](scripts/examples/v4/microscopy.py)
 
-## 03　从腺腔到细胞
+<a id="illustration"></a>
 
-左侧沿腺腔观察上皮的排列，右侧将局部转向、展开。细胞轮廓、核内颗粒、黏液和间质纤维均由矢量路径绘制。打开 SVG，可以分别选取各层，也可以隐藏引线与文字。
+## 03　生物、自然与可视化素材的可控生成展示
 
 [![结肠隐窝横切和展开的柱状细胞、杯状细胞、基底膜与固有层](references/V4-F3.png)](docs/plates/F3.pdf)
 
 **结构示意，非等比例**　·　[查看 PDF](docs/plates/F3.pdf)　 [分层 SVG](docs/plates/F3.svg)　 [绘图代码](scripts/examples/v4/tissue.py)
 
-## 04　十六个分面，一套坐标关系
+<a id="layout"></a>
 
-上方的两张热图共用列序。中间的三列按 A、B、C 分组，依次展示配对观测、重采样分布和逐一剔除的影响。右侧 **f** 跨三行，保留每一对观测的编号，便于回查。底部汇总组间与特征间的关联。
+## 04　复杂多面板组图排版效果展示
 
 [![180 × 208 mm 的十六分面主图，含跨行个体比较、配对重采样及相关矩阵](references/V4-F4.png)](docs/plates/F4.pdf)
 

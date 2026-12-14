@@ -3,45 +3,51 @@
 </p>
 
 <p align="center">
-  <strong>A Codex skill for drawing and assembling scientific figures</strong><br>
-  <sub>V4　·　Statistics　 /　Microscopy　 /　Illustration　 /　Multi-panel plates</sub>
+  <strong>Draw statistical graphics and illustrations in code, then assemble editable plates at print size.</strong><br>
+  <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
 <p align="center">
-  <a href="README.md">中文</a>　 ·　<a href="#gallery">Gallery</a>　 ·　<a href="#install">Install</a>　 ·　<a href="#reproduce">Reproduce</a>　 ·　<a href="SKILL.md">Skill instructions</a>
+  <a href="#install"><img src="docs/buttons/install-en.svg" height="36" alt="Install"></a>&nbsp;
+  <a href="#reproduce"><img src="docs/buttons/render-en.svg" height="36" alt="Reproduce"></a>&nbsp;
+  <a href="references/palettes.png"><img src="docs/buttons/colors-en.svg" height="36" alt="Palettes"></a>&nbsp;
+  <a href="https://github.com/firefly-hefeng/scientific-figures/archive/refs/heads/main.zip"><img src="docs/buttons/download-en.svg" height="36" alt="Download ZIP"></a>&nbsp;
+  <a href="README.md"><img src="docs/buttons/language-en.svg" height="36" alt="中文"></a>
+</p>
+
+<p align="center">
+  <a href="#gallery">Statistics</a>　·　<a href="#details">Details</a>　·　<a href="#illustration">Illustration</a>　·　<a href="#layout">Layout</a>　·　<a href="SKILL.md">Skill instructions</a>
 </p>
 
 ---
 
 <a id="gallery"></a>
 
-## 01　Read across a row
-
-Follow **F01** from left to right. Each heatmap cell represents a change within one of 24 pairs. The ridge shows the distribution of those changes. The forest plot estimates their mean and 95% confidence interval. Panel **e** brings the original pairs back into view.
+## 01　Common statistical plots
 
 [![Aligned heatmap, ridgelines and intervals above a network, paired observations and a regression with marginal densities](references/V4-F1.png)](docs/plates/F1.pdf)
 
 **Simulated data**　·　[PDF](docs/plates/F1.pdf)　 [Layered SVG](docs/plates/F1.svg)　 [Input](scripts/examples/pairs.csv)　 [Source](scripts/examples/v4/quant.py)
 
-## 02　Trace a curve back to tissue
+<a id="details"></a>
 
-Find window **II** in panel **b**. It corresponds to the middle crop in **c**, the middle shaded interval in **d** and the middle histogram in **e**. All three histograms use the same bins and axes. Each window contains 1,024 pixels.
+## 02　Fine control of figure details
 
 [![A single immunohistochemistry field, three registered windows, an RGB line scan and channel histograms](references/V4-F2.png)](docs/plates/F2.pdf)
 
 **Microscopy**　·　[PDF](docs/plates/F2.pdf)　 [Layered SVG](docs/plates/F2.svg)　 [Original image](scripts/examples/v4/ihc.png)　 [Source](scripts/examples/v4/microscopy.py)
 
-## 03　From lumen to cell
+<a id="illustration"></a>
 
-The left panel follows the epithelial ring around a crypt lumen. The right panel unfolds a segment to show the apical surface, mucin granules and basal structures. In the SVG, individual cells and tissue layers can be selected separately from the labels and leaders.
+## 03　Controlled generation of biological illustrations, natural forms and visual assets
 
 [![A colonic crypt in cross section and an unfolded detail of epithelial cells, the basement membrane and lamina propria](references/V4-F3.png)](docs/plates/F3.pdf)
 
 **Schematic, not to scale**　·　[PDF](docs/plates/F3.pdf)　 [Layered SVG](docs/plates/F3.svg)　 [Source](scripts/examples/v4/tissue.py)
 
-## 04　Sixteen panels, one set of observations
+<a id="layout"></a>
 
-The upper heatmaps keep the same column order. The middle columns follow sets A, B and C through paired measurements, bootstrap distributions and leave-one-out estimates. Panel **f** spans three rows so that every pair remains identifiable. The last row compares associations across sets and features.
+## 04　Complex multi-panel layouts
 
 [![A 180 by 208 mm plate with sixteen panels including a tall paired comparison, resampling distributions and a correlation matrix](references/V4-F4.png)](docs/plates/F4.pdf)
 

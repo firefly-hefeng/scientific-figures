@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/cover.png" width="100%" alt="Scientific Figures. Cyan light traces a firefly’s wings against black. Its green glow illuminates a field of dotted curves.">
+  <img src="docs/cover.png" width="100%" alt="Scientific Figures. A coral-red firefly mascot with mint wings lights up a field of dotted curves against black.">
 </p>
 
 <p align="center">
   <strong>Scientific palettes, detailed graphics and precise multi-panel layouts</strong><br>
-  <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
+  <sub>Agent Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
 <p align="center">
@@ -65,23 +65,50 @@
 
 <a id="install"></a>
 
-## Install for Codex
+## Use with your agent
 
-Clone the repository into your local skills directory. This example uses the default path. If a copy already exists, preserve any local edits before updating.
+Scientific Figures follows the [Agent Skills](https://agentskills.io/specification) format. Every client uses the same [SKILL.md](SKILL.md), reference images, example data and plotting scripts.
+
+### Install
+
+Run the [Skills CLI](https://github.com/vercel-labs/skills) from your project directory and select the agents and installation scope when prompted.
 
 ```sh
-git clone https://github.com/firefly-hefeng/scientific-figures.git "$HOME/.codex/skills/scientific-figures"
+npx skills add firefly-hefeng/scientific-figures --skill scientific-figures
 ```
 
-Invoke `$scientific-figures` in a new session. Include the data, the question and the intended print size.
+For manual installation, clone or extract the repository into one of these project directories. Place `SKILL.md` directly inside `scientific-figures/`. Choose one installation method per client.
 
-> Use $scientific-figures to make a 180 mm plate for a paired study. Match records by participant ID and show the observations. Align the heatmap, change distributions and effect estimates by feature. Use thin black axes and a shared key. Put the methods in the caption. Include layered SVG, PDF, plotting code and a review log.
+| Agent | Project skill directory |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) · [Gemini CLI](https://geminicli.com/docs/cli/skills/) · [Cursor](https://cursor.com/docs/skills) | `.agents/skills/scientific-figures/` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/scientific-figures/` |
+| [OpenClaw](https://docs.openclaw.ai/tools/skills) | `skills/scientific-figures/` |
+
+### Use
+
+Start a new session and describe your data, research question and print dimensions. If your client lacks skill discovery, give it the local path to `SKILL.md` and ask it to read the instructions and relevant files alongside it.
+
+> Use scientific-figures to make a 180 mm plate for a paired study. Match records by participant ID and show the observations. Align the heatmap, change distributions and effect estimates by feature. Use thin black axes and a shared key. Put the methods in the caption. Include layered SVG, PDF, plotting code and a review log.
+
+Rendering needs a working plotting environment. An agent without code execution can prepare scripts. Visual review requires access to the rendered figures.
+
+<details>
+<summary>Build a compact ZIP for clients that import skills</summary>
+
+Run this from the root of a Git clone. The archive contains the committed instructions, scripts, dependency list, reference images and example inputs under a single directory.
+
+```sh
+git archive --format=zip --prefix=scientific-figures/ --output=scientific-figures.zip HEAD SKILL.md requirements.txt scripts references
+```
+
+</details>
 
 <a id="reproduce"></a>
 
 ## Reproduce the gallery
 
-The Python examples run independently of Codex. From the repository root in a fresh Python 3.11 environment, run
+The examples run independently of any agent. From the skill directory in a fresh Python 3.11 environment, run
 
 ```sh
 python -m pip install -r requirements.txt
@@ -104,6 +131,6 @@ Explore the [production notes in Chinese](references/production.md), [eight pale
 - Figures 01 and 04 use the same 24 simulated pairs to demonstrate statistical graphics.
 - Figure 02 uses a [CMMI image distributed with scikit-image](scripts/examples/v4/source.txt). Bars measure source pixels. All windows come from one field. See the [upstream notices](scripts/examples/v4/LICENSE.txt).
 - Figure 03 is a programmatic illustration independent of the field in figure 02. The anatomical reference is the [University of Michigan histology teaching material](https://open.umich.edu/sites/default/files/downloads/01.14.09-hist-velkey-intestines.pdf#page=46).
-- The firefly masthead is AI-generated cover art. The four scientific plates are reproducible from the supplied code.
+- Our original firefly mascot takes inspiration from the simple shapes of [OpenClaw](https://openclaw.ai/). The cover is AI-generated. The four scientific plates are reproducible from the supplied code.
 
 <p align="center"><sub>Scientific Figures　 ·　 <a href="https://github.com/firefly-hefeng">firefly-hefeng</a></sub></p>

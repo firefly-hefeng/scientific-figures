@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/cover.png" width="100%" alt="Scientific Figures · 黑色背景上，青色轮廓勾勒萤火虫的双翅，荧光绿的尾光照亮下方的点阵曲线">
+  <img src="docs/cover.png" width="100%" alt="Scientific Figures · 珊瑚红萤火虫吉祥物扇动薄荷色双翼，尾灯照亮黑底上的点阵曲线">
 </p>
 
 <p align="center">
   <strong>美观科学配色方案， 高质量图表呈现方案， 复杂组图和复合图表拼接控制</strong><br>
-  <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
+  <sub>Agent Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
 <p align="center">
@@ -65,23 +65,50 @@
 
 <a id="install"></a>
 
-## 在 Codex 中使用
+## 在不同 Agent 中使用
 
-将仓库克隆到本机技能目录。以下命令适用于默认路径，已安装同名技能时请先保留自己的修改。
+Scientific Figures 采用 [Agent Skills](https://agentskills.io/specification) 格式。绘图规范、参考图、示例数据和脚本随技能一起安装。各客户端共用同一份 [SKILL.md](SKILL.md)。
+
+### 安装
+
+在项目目录中运行 [Skills CLI](https://github.com/vercel-labs/skills)，按提示选择要使用的 Agent 和安装范围。
 
 ```sh
-git clone https://github.com/firefly-hefeng/scientific-figures.git "$HOME/.codex/skills/scientific-figures"
+npx skills add firefly-hefeng/scientific-figures --skill scientific-figures
 ```
 
-在新会话里输入 `$scientific-figures`，给出数据、研究问题和目标尺寸。可以这样写。
+也可以将仓库克隆或解压到下列任一项目目录，确保 `SKILL.md` 直接位于 `scientific-figures/` 下。同一客户端选择一种安装方式即可。
 
-> 用 $scientific-figures 绘制一张宽 180 mm 的配对研究主图。按受试者 ID 配对，保留个体观测。把热图、差值分布和效应量按特征对齐。用黑色细轴线，共享图例，方法写入图注。交付可编辑 SVG、PDF、绘图代码和复核记录。
+| Agent | 项目内的技能目录 |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/skills/) · [Gemini CLI](https://geminicli.com/docs/cli/skills/) · [Cursor](https://cursor.com/docs/skills) | `.agents/skills/scientific-figures/` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills/scientific-figures/` |
+| [OpenClaw](https://docs.openclaw.ai/tools/skills) | `skills/scientific-figures/` |
+
+### 使用
+
+在新会话里用自然语言说明数据、研究问题与印刷尺寸。如果客户端没有技能发现功能，可以直接指定本地 `SKILL.md` 的路径，让 Agent 读取并按需打开相邻目录里的资源。
+
+> 请用 scientific-figures 绘制一张宽 180 mm 的配对研究主图。按受试者 ID 配对，保留个体观测。把热图、差值分布和效应量按特征对齐。用黑色细轴线，共享图例，方法写入图注。交付可编辑 SVG、PDF、绘图代码和复核记录。
+
+实际绘图需要可用的绘图环境。没有代码执行权限时，Agent 可以准备脚本。目视复核需要查看渲染后的图件。
+
+<details>
+<summary>打包成可导入的轻量 ZIP</summary>
+
+在克隆的仓库根目录运行下列命令。压缩包包含已提交的技能指令、脚本、依赖清单、参考图和示例输入，保留单一顶层目录。
+
+```sh
+git archive --format=zip --prefix=scientific-figures/ --output=scientific-figures.zip HEAD SKILL.md requirements.txt scripts references
+```
+
+</details>
 
 <a id="reproduce"></a>
 
 ## 在本地重画
 
-无需 Codex 即可运行示例。进入仓库目录，在独立的 Python 3.11 环境中运行下列命令。
+四张示例可独立运行。进入技能目录，在独立的 Python 3.11 环境中运行下列命令。
 
 ```sh
 python -m pip install -r requirements.txt
@@ -104,6 +131,6 @@ python scripts/render.py all --out build
 - 图 01 和 04 采用 24 对模拟观测，供演示统计表达和版面设计使用。
 - 图 02 使用 CMMI 拍摄、由 scikit-image 收录的 [免疫组化图像](scripts/examples/v4/source.txt)。标尺用源像素表示，像素来自同一视野。参见[原始许可说明](scripts/examples/v4/LICENSE.txt)。
 - 图 03 是代码绘制的组织结构示意，与图 02 没有空间配准关系。结构参考[密歇根大学肠道组织学讲义](https://open.umich.edu/sites/default/files/downloads/01.14.09-hist-velkey-intestines.pdf#page=46)。
-- 萤火虫封面由 AI 生成，仅作项目题图。上方四张样图均可由仓库中的代码重绘。
+- 萤火虫是本项目的原创吉祥物，造型参考 [OpenClaw](https://openclaw.ai/) 的简洁风格。封面由 AI 生成，仅作项目题图。四张科学样图均可由仓库中的代码重绘。
 
 <p align="center"><sub>Scientific Figures　 ·　 <a href="https://github.com/firefly-hefeng">firefly-hefeng</a></sub></p>

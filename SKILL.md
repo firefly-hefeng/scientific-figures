@@ -1,9 +1,16 @@
 ---
 name: scientific-figures
-description: 从数据、原始影像或研究设计制作、拼版和审校期刊科研图。适用于统计图、组学热图、空间组学、计算病理、网络、机制与模型架构图、论文多分面主图及可复现矢量交付。
+description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for statistical plots, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研绘图、科学配色、组学与病理图、机制示意、复杂组图拼版和投稿前审校。
 ---
 
 # 科研绘图与主图拼版
+
+## 在不同 Agent 中使用
+
+- 按用户的语言和目标期刊要求工作。先区分使用项目数据作图、修改已有图件、审校和复现示例。只在明确演示时使用随附样本，标记模拟数据与示意图。
+- 以当前 `SKILL.md` 所在目录定位 `scripts/`、`references/` 和 `requirements.txt`。在用户项目中保存代码、图件与记录。安装目录可以只读，工作目录可以在别处。
+- 使用当前环境提供的文件、代码执行和图像查看工具。已有 R、Python 或专业矢量工作流时优先沿用。若无法运行代码，交付可运行脚本和所需输入说明。若无法查看图像，明确哪些图件尚未目视复核。
+- 仅在重绘随附示例时调用 [render.py](scripts/render.py)，按需选择 `quant`、`microscopy`、`tissue`、`dense` 或 `all`。依赖和命令见[复现方法](references/production.md)。处理用户数据时按字段、实验设计与输出尺寸改写项目脚本。
 
 ## 优先采用的图面规范
 

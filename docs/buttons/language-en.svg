@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="88" height="36" viewBox="0 0 88 36" role="img" aria-label="中文">
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="36" viewBox="0 0 84 36" role="img" aria-label="中文">
   <title>中文</title>
-  <rect x=".5" y=".5" width="87" height="35" rx="9" fill="#FCF9F2" stroke="#C8BDA7"/>
-  <g transform="translate(16.0 8.5) scale(.86)" stroke="#24556A" color="#24556A" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="11" cy="11" r="8.6"/><ellipse cx="11" cy="11" rx="3.9" ry="8.6"/><path d="M2.5 11h17"/></g>
-  <text x="44.0" y="23" fill="#15384A" font-size="14" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600">中文</text>
+  <rect x=".5" y=".5" width="83" height="35" rx="9" fill="#11171B" stroke="#334048"/>
+  <g transform="translate(14.0 8.5) scale(.86)" stroke="#BCDAEB" color="#BCDAEB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><circle cx="11" cy="11" r="8.6"/><ellipse cx="11" cy="11" rx="3.9" ry="8.6"/><path d="M2.5 11h17"/></g>
+  <text x="42.0" y="23" fill="#F5FCFF" font-size="14" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600">中文</text>
 </svg>

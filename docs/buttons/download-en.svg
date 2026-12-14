@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="139" height="36" viewBox="0 0 139 36" role="img" aria-label="Download ZIP">
+<svg xmlns="http://www.w3.org/2000/svg" width="136" height="36" viewBox="0 0 136 36" role="img" aria-label="Download ZIP">
   <title>Download ZIP</title>
-  <rect x=".5" y=".5" width="138" height="35" rx="9" fill="#F6C67D" stroke="#DC9C4D"/>
-  <g transform="translate(10.0 8.5) scale(.86)" stroke="#573312" color="#573312" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M11 2v11M6.5 9l4.5 4.5L15.5 9M3 14v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></g>
-  <text x="38.0" y="23" fill="#28231D" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="600">Download ZIP</text>
+  <rect x=".5" y=".5" width="135" height="35" rx="9" fill="#11171B" stroke="#334048"/>
+  <g transform="translate(8.5 8.5) scale(.86)" stroke="#85EAFB" color="#85EAFB" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M11 2v11M6.5 9l4.5 4.5L15.5 9M3 14v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></g>
+  <text x="36.5" y="23" fill="#F5FCFF" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="600">Download ZIP</text>
 </svg>

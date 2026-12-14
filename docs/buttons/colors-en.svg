@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="112" height="36" viewBox="0 0 112 36" role="img" aria-label="Palettes">
+<svg xmlns="http://www.w3.org/2000/svg" width="103" height="36" viewBox="0 0 103 36" role="img" aria-label="Palettes">
   <title>Palettes</title>
-  <rect x=".5" y=".5" width="111" height="35" rx="9" fill="#F9F4E8" stroke="#C6B99B"/>
-  <g transform="translate(14.0 8.5) scale(.86)" stroke="#122D34" color="#122D34" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><g stroke-width="0.85"><circle cx="7" cy="8" r="5.3" fill="#70B1AA"/><circle cx="14.8" cy="8" r="5.3" fill="#E98F59"/><circle cx="11" cy="14.2" r="5.3" fill="#F4C969"/></g></g>
-  <text x="42.0" y="23" fill="#172F39" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="600">Palettes</text>
+  <rect x=".5" y=".5" width="102" height="35" rx="9" fill="#11171B" stroke="#334048"/>
+  <g transform="translate(9.5 8.5) scale(.86)" stroke="#11171B" color="#11171B" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><g stroke-width="0.85"><circle cx="7" cy="8" r="5.3" fill="#55DFFF"/><circle cx="14.8" cy="8" r="5.3" fill="#A992F6"/><circle cx="11" cy="14.2" r="5.3" fill="#C3F86B"/></g></g>
+  <text x="37.5" y="23" fill="#F5FCFF" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="600">Palettes</text>
 </svg>

@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/cover.png" width="100%" alt="Scientific Figures · 一只萤火虫展开双翅，细密的翅脉与组织切面、矩阵色块和等高线相接">
+  <img src="docs/cover.png" width="100%" alt="Scientific Figures · 黑色背景上，青色轮廓勾勒萤火虫的双翅，荧光绿的尾光照亮下方的点阵曲线">
 </p>
 
 <p align="center">
-  <strong>用代码绘制统计图与科学插画，按印刷尺寸拼成可编辑的论文主图。</strong><br>
+  <strong>美观科学配色方案　·　高质量图表呈现方案　·　复杂组图和复合图表拼接控制</strong><br>
   <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
@@ -16,8 +16,16 @@
 </p>
 
 <p align="center">
-  <a href="#gallery">统计绘图</a>　·　<a href="#details">细节控制</a>　·　<a href="#illustration">素材生成</a>　·　<a href="#layout">复杂拼版</a>　·　<a href="SKILL.md">技能规范</a>
+  <a href="#gallery"><img src="docs/badges/statistics-zh.svg" height="26" alt="统计绘图"></a>&nbsp;
+  <a href="#details"><img src="docs/badges/details-zh.svg" height="26" alt="细节控制"></a>&nbsp;
+  <a href="#illustration"><img src="docs/badges/art-zh.svg" height="26" alt="素材生成"></a>&nbsp;
+  <a href="#layout"><img src="docs/badges/panels-zh.svg" height="26" alt="复杂拼版"></a>&nbsp;
+  <a href="SKILL.md"><img src="docs/badges/guide-zh.svg" height="26" alt="技能规范"></a>
 </p>
+
+**科学配色**　从 [8 组色板](references/palettes.png) 中选色，同一组别跨图同色。连续量用顺序色阶，相对基线的增减用发散色阶。<br>
+**分层绘图**　用代码从原始数据绘制散点、置信带和边缘分布。插画的轮廓、纹理与标注可分别编辑。<br>
+**精细拼版**　按毫米定位子图，逐行对齐热图、山脊图和森林图。跨行、跨列组合时保留坐标范围与色阶。
 
 ---
 

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="98" height="26" viewBox="0 0 98 26" role="img" aria-label="技能规范">
+  <title>技能规范</title>
+  <path fill="#222A31" d="M4 0h26v26H4a4 4 0 0 1-4-4V4a4 4 0 0 1 4-4Z"/>
+  <path fill="#D4DFEA" d="M30 0h64a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H30Z"/>
+  <g transform="translate(7 5) scale(.8)" fill="none" stroke="#D4DFEA" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="M10 5Q6 2 1.5 3.5V16q4.5-1.5 8.5 1 4-2.5 8.5-1V3.5Q14 2 10 5v12"/></g>
+  <text x="64" y="17.5" text-anchor="middle" font-size="13" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600" fill="#0B1A21">技能规范</text>
+</svg>

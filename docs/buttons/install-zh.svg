@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="112" height="36" viewBox="0 0 112 36" role="img" aria-label="安装技能">
+<svg xmlns="http://www.w3.org/2000/svg" width="103" height="36" viewBox="0 0 103 36" role="img" aria-label="安装技能">
   <title>安装技能</title>
-  <rect x=".5" y=".5" width="111" height="35" rx="9" fill="#0C2639" stroke="#23465A"/>
-  <g transform="translate(14.0 8.5) scale(.86)" stroke="#FFBD64" color="#FFBD64" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 5.5l5.5 5L3 15.5M11.5 16H19"/></g>
-  <text x="42.0" y="23" fill="#FFF9EF" font-size="14" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600">安装技能</text>
+  <rect x=".5" y=".5" width="102" height="35" rx="9" fill="#C2FB64" stroke="#A4DC48"/>
+  <g transform="translate(9.5 8.5) scale(.86)" stroke="#102517" color="#102517" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 5.5l5.5 5L3 15.5M11.5 16H19"/></g>
+  <text x="37.5" y="23" fill="#0F1C12" font-size="14" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600">安装技能</text>
 </svg>

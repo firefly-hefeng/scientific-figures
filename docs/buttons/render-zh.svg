@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="112" height="36" viewBox="0 0 112 36" role="img" aria-label="复现示例">
+<svg xmlns="http://www.w3.org/2000/svg" width="103" height="36" viewBox="0 0 103 36" role="img" aria-label="复现示例">
   <title>复现示例</title>
-  <rect x=".5" y=".5" width="111" height="35" rx="9" fill="#105750" stroke="#176A60"/>
-  <g transform="translate(14.0 8.5) scale(.86)" stroke="#B6E7D2" color="#B6E7D2" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 9a8 8 0 1 1 1.6 7M3 3v6h6"/><path d="M10 7.8v7.3l5-3.65z" fill="currentColor" stroke="none"/></g>
-  <text x="42.0" y="23" fill="#FFFDF4" font-size="14" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600">复现示例</text>
+  <rect x=".5" y=".5" width="102" height="35" rx="9" fill="#11171B" stroke="#334048"/>
+  <g transform="translate(9.5 8.5) scale(.86)" stroke="#85F7D9" color="#85F7D9" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M3 9a8 8 0 1 1 1.6 7M3 3v6h6"/><path d="M10 7.8v7.3l5-3.65z" fill="currentColor" stroke="none"/></g>
+  <text x="37.5" y="23" fill="#F5FCFF" font-size="14" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="600">复现示例</text>
 </svg>

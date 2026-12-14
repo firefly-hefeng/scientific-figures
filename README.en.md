@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/cover.png" width="100%" alt="Scientific Figures. A firefly with translucent wings above tissue cross sections, matrix tiles and contour lines.">
+  <img src="docs/cover.png" width="100%" alt="Scientific Figures. Cyan light traces a firefly’s wings against black. Its green glow illuminates a field of dotted curves.">
 </p>
 
 <p align="center">
-  <strong>Draw statistical graphics and illustrations in code, then assemble editable plates at print size.</strong><br>
+  <strong>Scientific colour palettes　·　Detailed graphics　·　Precise layouts for complex figures</strong><br>
   <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
@@ -16,8 +16,16 @@
 </p>
 
 <p align="center">
-  <a href="#gallery">Statistics</a>　·　<a href="#details">Details</a>　·　<a href="#illustration">Illustration</a>　·　<a href="#layout">Layout</a>　·　<a href="SKILL.md">Skill instructions</a>
+  <a href="#gallery"><img src="docs/badges/statistics-en.svg" height="26" alt="Statistics"></a>&nbsp;
+  <a href="#details"><img src="docs/badges/details-en.svg" height="26" alt="Details"></a>&nbsp;
+  <a href="#illustration"><img src="docs/badges/art-en.svg" height="26" alt="Illustration"></a>&nbsp;
+  <a href="#layout"><img src="docs/badges/panels-en.svg" height="26" alt="Layout"></a>&nbsp;
+  <a href="SKILL.md"><img src="docs/badges/guide-en.svg" height="26" alt="Skill guide"></a>
 </p>
+
+**Colour**　Choose from [eight palettes](references/palettes.png) and keep group colours consistent across panels.<br>
+**Layers**　Add confidence bands and marginal densities to plots. Edit illustrations layer by layer.<br>
+**Layout**　Place panels in millimetres and align heatmaps, ridgelines and forest plots row by row.
 
 ---
 

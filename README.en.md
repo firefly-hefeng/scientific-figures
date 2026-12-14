@@ -3,24 +3,24 @@
 </p>
 
 <p align="center">
-  <strong>Scientific colour palettes　·　Detailed graphics　·　Precise layouts for complex figures</strong><br>
+  <strong>Scientific palettes, detailed graphics and precise multi-panel layouts</strong><br>
   <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
 <p align="center">
-  <a href="#install"><img src="docs/buttons/install-en.svg" height="36" alt="Install"></a>&nbsp;
-  <a href="#reproduce"><img src="docs/buttons/render-en.svg" height="36" alt="Reproduce"></a>&nbsp;
-  <a href="references/palettes.png"><img src="docs/buttons/colors-en.svg" height="36" alt="Palettes"></a>&nbsp;
-  <a href="https://github.com/firefly-hefeng/scientific-figures/archive/refs/heads/main.zip"><img src="docs/buttons/download-en.svg" height="36" alt="Download ZIP"></a>&nbsp;
-  <a href="README.md"><img src="docs/buttons/language-en.svg" height="36" alt="中文"></a>
+  <a href="#install"><img src="docs/buttons/install-en.svg" height="33" alt="Install"></a>&thinsp;
+  <a href="#reproduce"><img src="docs/buttons/render-en.svg" height="33" alt="Reproduce"></a>&thinsp;
+  <a href="references/palettes.png"><img src="docs/buttons/colors-en.svg" height="33" alt="Palettes"></a>&thinsp;
+  <a href="https://github.com/firefly-hefeng/scientific-figures/archive/refs/heads/main.zip"><img src="docs/buttons/download-en.svg" height="33" alt="Download ZIP"></a>&thinsp;
+  <a href="README.md"><img src="docs/buttons/language-en.svg" height="33" alt="中文"></a>
 </p>
 
 <p align="center">
-  <a href="#gallery"><img src="docs/badges/statistics-en.svg" height="26" alt="Statistics"></a>&nbsp;
-  <a href="#details"><img src="docs/badges/details-en.svg" height="26" alt="Details"></a>&nbsp;
-  <a href="#illustration"><img src="docs/badges/art-en.svg" height="26" alt="Illustration"></a>&nbsp;
-  <a href="#layout"><img src="docs/badges/panels-en.svg" height="26" alt="Layout"></a>&nbsp;
-  <a href="SKILL.md"><img src="docs/badges/guide-en.svg" height="26" alt="Skill guide"></a>
+  <a href="#gallery"><img src="docs/badges/statistics-en.svg" height="24" alt="Statistics"></a>&thinsp;
+  <a href="#details"><img src="docs/badges/details-en.svg" height="24" alt="Details"></a>&thinsp;
+  <a href="#illustration"><img src="docs/badges/art-en.svg" height="24" alt="Illustration"></a>&thinsp;
+  <a href="#layout"><img src="docs/badges/panels-en.svg" height="24" alt="Layout"></a>&thinsp;
+  <a href="SKILL.md"><img src="docs/badges/guide-en.svg" height="24" alt="Skill guide"></a>
 </p>
 
 **Colour**　Choose from [eight palettes](references/palettes.png) and keep group colours consistent across panels.<br>

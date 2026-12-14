@@ -3,24 +3,24 @@
 </p>
 
 <p align="center">
-  <strong>美观科学配色方案　·　高质量图表呈现方案　·　复杂组图和复合图表拼接控制</strong><br>
+  <strong>美观科学配色方案， 高质量图表呈现方案， 复杂组图和复合图表拼接控制</strong><br>
   <sub>Codex Skill　·　V4　·　SVG / PDF / PNG</sub>
 </p>
 
 <p align="center">
-  <a href="#install"><img src="docs/buttons/install-zh.svg" height="36" alt="安装技能"></a>&nbsp;
-  <a href="#reproduce"><img src="docs/buttons/render-zh.svg" height="36" alt="复现示例"></a>&nbsp;
-  <a href="references/palettes.png"><img src="docs/buttons/colors-zh.svg" height="36" alt="配色参考"></a>&nbsp;
-  <a href="https://github.com/firefly-hefeng/scientific-figures/archive/refs/heads/main.zip"><img src="docs/buttons/download-zh.svg" height="36" alt="下载 ZIP"></a>&nbsp;
-  <a href="README.en.md"><img src="docs/buttons/language-zh.svg" height="36" alt="English"></a>
+  <a href="#install"><img src="docs/buttons/install-zh.svg" height="33" alt="安装技能"></a>&thinsp;
+  <a href="#reproduce"><img src="docs/buttons/render-zh.svg" height="33" alt="复现示例"></a>&thinsp;
+  <a href="references/palettes.png"><img src="docs/buttons/colors-zh.svg" height="33" alt="配色参考"></a>&thinsp;
+  <a href="https://github.com/firefly-hefeng/scientific-figures/archive/refs/heads/main.zip"><img src="docs/buttons/download-zh.svg" height="33" alt="下载 ZIP"></a>&thinsp;
+  <a href="README.en.md"><img src="docs/buttons/language-zh.svg" height="33" alt="English"></a>
 </p>
 
 <p align="center">
-  <a href="#gallery"><img src="docs/badges/statistics-zh.svg" height="26" alt="统计绘图"></a>&nbsp;
-  <a href="#details"><img src="docs/badges/details-zh.svg" height="26" alt="细节控制"></a>&nbsp;
-  <a href="#illustration"><img src="docs/badges/art-zh.svg" height="26" alt="素材生成"></a>&nbsp;
-  <a href="#layout"><img src="docs/badges/panels-zh.svg" height="26" alt="复杂拼版"></a>&nbsp;
-  <a href="SKILL.md"><img src="docs/badges/guide-zh.svg" height="26" alt="技能规范"></a>
+  <a href="#gallery"><img src="docs/badges/statistics-zh.svg" height="24" alt="统计绘图"></a>&thinsp;
+  <a href="#details"><img src="docs/badges/details-zh.svg" height="24" alt="细节控制"></a>&thinsp;
+  <a href="#illustration"><img src="docs/badges/art-zh.svg" height="24" alt="素材生成"></a>&thinsp;
+  <a href="#layout"><img src="docs/badges/panels-zh.svg" height="24" alt="复杂拼版"></a>&thinsp;
+  <a href="SKILL.md"><img src="docs/badges/guide-zh.svg" height="24" alt="技能规范"></a>
 </p>
 
 **科学配色**　从 [8 组色板](references/palettes.png) 中选色，同一组别跨图同色。连续量用顺序色阶，相对基线的增减用发散色阶。<br>

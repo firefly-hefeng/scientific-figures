@@ -123,3 +123,34 @@ def assemble(name,w,h,panels,make_panel=Panel):
     join(dest,w,h,placements)
     preview(dest.with_suffix('.pdf'),1210)
     Path('lab-notebook/'+name+'.json').write_text(json.dumps(dict(size=[w,h],panels=records),indent=1),encoding='utf8')
+
+
+def assemble_checked(name, w, h, panels, make_panel=Panel, *, rules=None):
+    """Check a new plate after assembly. Legacy examples still use assemble()."""
+    from style_guard import check
+
+    book = Path('lab-notebook')
+    file = book / 'rules' / (name + '.json')
+    if rules is None:
+        if not file.exists():
+            raise FileNotFoundError(f'Missing approved rules: {file}')
+    else:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(rules, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    # Audit against the persisted JSON so replaying the CLI uses the same rules.
+    rules = json.loads(file.read_text(encoding='utf-8-sig'))
+    rules_digest = sha(file)
+    assemble(name, w, h, panels, make_panel)
+    svg = Path('figures') / (name + '.svg')
+    report = check(svg, rules)
+    report['svg_sha256'] = sha(svg)
+    report['rules_sha256'] = rules_digest
+    if sha(file) != rules_digest:
+        report['ok'] = False
+        report['errors'].append('Rules changed during assembly')
+    (book / (name + '-style.json')).write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8'
+    )
+    if not report['ok']:
+        raise ValueError(f'{name}: ' + ', '.join(report['errors']))
+    return report

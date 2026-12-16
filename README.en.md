@@ -126,6 +126,14 @@ For one plate, replace `all` with `quant`, `microscopy`, `tissue` or `dense`. Ch
 
 Explore the [production notes in Chinese](references/production.md), [eight palettes](references/palettes.png) and [assembly code](scripts/studio.py).
 
+### Check a new figure
+
+Use `assemble_checked` for new plates or run the command below on an exported SVG. Prepare the [rules](references/style-check.md) from the data and layout before rendering. The checker compares colors, labels, numeric inventories and embedded image digests. Add `bindings` keyed by SVG ID to verify individual labels, interval endpoints and bar vertices. Review any marks outside the declared coverage separately.
+
+```sh
+python scripts/style_guard.py figures/F01.svg lab-notebook/rules/F01.json
+```
+
 ## Data and artwork
 
 - Figures 01 and 04 use the same 24 simulated pairs to demonstrate statistical graphics.

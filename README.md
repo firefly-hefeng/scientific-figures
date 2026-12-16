@@ -144,6 +144,14 @@ python scripts/render.py all --out build
 
 更多细节见 [绘图与验收方法](references/production.md)、[八组配色](references/palettes.png) 和 [拼版程序](scripts/studio.py)。
 
+### 检查新图
+
+新图可用 `assemble_checked` 拼版，或在导出后运行下方命令。[验收清单](references/style-check.md)从输入和设计生成，核对原始色值、标签、数字及内嵌图像指纹。用 `bindings` 按 SVG 对象 ID 进一步核对数据标签、区间端点和条形顶点。未登记的对象仍需独立复核。
+
+```sh
+python scripts/style_guard.py figures/F01.svg lab-notebook/rules/F01.json
+```
+
 ## 数据与图像来源
 
 - 图 01 和 04 采用 24 对模拟观测，供演示统计表达和版面设计使用。

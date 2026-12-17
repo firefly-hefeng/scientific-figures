@@ -132,7 +132,10 @@ Use `assemble_checked` for new plates or run the command below on an exported SV
 
 ```sh
 python scripts/style_guard.py figures/F01.svg lab-notebook/rules/F01.json
+python scripts/layout_guard.py figures/F01.pdf figures/F01.svg --width-mm 180 --report lab-notebook/F01-layout.json
 ```
+
+Use `uses` to check ordered SVG marker origins against planned data positions. The second command uses PyMuPDF to compare dimensions and character counts across a single-page PDF and its SVG. Set the intended width, investigate warnings and visually inspect both exports for clipping, collisions and correct legend keys.
 
 ## Data and artwork
 

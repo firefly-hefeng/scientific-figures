@@ -27,6 +27,7 @@
   "bindings": {
     "item0_item0_estimate-A": {"text": "1.40"},
     "item0_item0_interval-A": {"points": [[82, 36], [99, 36]]},
+    "item0_item0_samples-A": {"uses": [[83, 21], [95, 31]], "fill": "#257D8B"},
     "item0_item0_group-A": {"text": "Group A", "at": [14, 36]}
   }
 }
@@ -34,7 +35,9 @@
 
 - 键为最终 SVG 中唯一的 ID，可定位图元本身或仅含一个对应图元的组。用 Matplotlib 的 `gid` 标记对象。默认拼版时，第一面底图使用 `item0_item0_` 前缀，第二面标注使用 `item1_item1_`。两个序号分别是从零开始的分面索引和图层索引。
 - `text` 指定该对象的完整显示文字。若还要核对位置，用 `at` 指定简单文本的基线锚点。带子节点、偏移或逐字旋转的文字请另行验证。
-- `points` 按路径顺序列出全部顶点。支持单个大写 M 起点和逐点大写 L 的直线或折线，可用 Z 闭合。矩形条给出四个角，负值条从零点向负方向延伸。曲线、复合路径、引用图元和复杂变换需要独立计算。
+- `points` 按路径顺序列出全部顶点。支持单个大写 M 起点和逐点大写 L 的直线或折线，可用 Z 闭合。矩形条给出四个角，负值条从零点向负方向延伸。曲线、复合路径和复杂变换需要独立计算。
+- `uses` 适用于 Matplotlib 把一组散点导出为重复引用的路径时。给系列指定唯一的 `gid`，依据该系列作图前的行序、缺失筛选、轴限和面板位置推导每个锚点。检查组内全部 `<use>` 的数量和文档顺序，支持 href 或 xlink:href 指向唯一的本地无变换 path。每组计一项。
+- 同一组符号应为同色时加 `fill`，取自画前的类别色表。按六位 HEX 核对每个 use 上直接声明的填色，可发现同卡串色。源路径自带填色、继承色和多重声明不适用于此检查。省略 fill 时只核对定位原点。形状、描边、裁剪和可见性另验。
 - 坐标以整图 viewBox 为准，包含图元及所有父级的平移。程序支持各层单次 translate 及零度旋转，其他变换在核对位置时会报错。逐轴绝对容差为 0.01 个 viewBox 单位。默认拼版使用 pt，毫米乘以 72/25.4 得到 pt。横轴从 0 到 10、左端位于整图 60 pt、宽 100 pt 时，数值 2.2 和 3.9 分别映到 82 和 99 pt。
 - 仅在最终主图执行对象检查。报告中的 `bindings_verified` 和 `bindings_requested` 分别是通过数和登记数。省略该字段的旧清单继续执行样式检查，两项计数均为 0。单个组件的 `partial=True` 不验证主图位置。
 
@@ -42,13 +45,20 @@
 
 ## 导出时
 
-将 studio.py、style_guard.py、palettes.py 复制到项目代码目录。使用 `assemble_checked(name,w,h,panels,rules=rules)`，或先保存 `lab-notebook/rules/<name>.json` 再调用 `assemble_checked(name,w,h,panels)`。检查不通过会抛出异常。随附历史示例仍由 render.py 原样复现，不得以历史色值充当新图许可。
+将 studio.py、style_guard.py、palettes.py 和 layout_guard.py 复制到项目代码目录。使用 `assemble_checked(name,w,h,panels,rules=rules)`，或先保存 `lab-notebook/rules/<name>.json` 再调用 `assemble_checked(name,w,h,panels)`。单图可传入 `[('', 0, 0, w, h, plot, None)]`，不加字母，组件另存为 `<name>-panel`。多面拼版使用互不重复的非空编号。拼版只自动执行 SVG 样式与绑定检查。随附历史示例仍由 render.py 原样复现，不得以历史色值充当新图许可。
 
 可在其他专业工具导出可编辑、内联样式的静态 SVG 后独立运行。命令失败时，从绘图源或导出设置修复并重新检查，留存通过的版本和记录。
 
 ```sh
 python scripts/style_guard.py figures/F01.svg lab-notebook/rules/F01.json
+python scripts/layout_guard.py figures/F01.pdf figures/F01.svg --width-mm 180 --report lab-notebook/F01-layout.json
 ```
+
+第二条命令需要 PyMuPDF。改用实际目标宽度，逐图检查单页、未旋转的 PDF。SVG 须声明物理宽高（无单位按 CSS px），尺寸容差 0.1 pt。提取 PDF 文字，与 SVG 的非空白字符按 NFKC 规范化后逐字符计数。尺寸或字符计数不符、文字框完全在页外均会报错。字符计数不能验证顺序、位置或图形内容。
+
+报告中的 `review` 列出需目检的项目，包括小于 6.5 pt 的文字、贴边或越界、可能未嵌入的字体以及不同文字段的框在两轴均重叠超过 0.25 pt。字号阈值只作提醒。相邻刻度的文字框可能相交而笔画清晰分离，同段内挤压、文字压线、SVG 字体替代也可能漏报。按预览、实际栏宽和放大局部查看两种导出件，核对符号、线型和图例能否逐一对应。若有问题，保留初稿并从源码修正，重跑两条命令。记录预警的处置依据。
+
+`svg_edge` 和 `svg_overlaps` 来自 PyMuPDF 的 SVG 字体框。另用浏览器或目标编辑器查看原 SVG，特别核对虚线、负号、下标和轴末端。不同查看器的文字度量与虚线渲染可能不同。若线型承载关键区别，可将短参考线导出为显式分段，并逐段验证。
 
 - 原始影像保留真实像素。将从原始数据独立验证过的对应内嵌 PNG 字节的 SHA-256 按出现次数列入 images。核对窗口、方向、像素、像素间距和尺度后才可登记。不得以批准一张展平位图的方式绕过色卡或文字检查。
 - 工具逐项核对原始矢量颜色、文字、计数和图像指纹。没有透明度混色，文字保留为文本，引用限文档内。无法解析的 CSS、渐变、滤镜或外部引用须回到源文件简化。屏幕抗锯齿产生的混色无需回写成色板。

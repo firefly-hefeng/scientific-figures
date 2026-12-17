@@ -104,20 +104,26 @@ class Panel:
         write(self.fig,self.raw)
         self.fig=plt.figure(figsize=(self.w/25.4,self.h/25.4))
         if notes:notes(self)
-        text(self.layer('Index'),.65,2.52,t,9.7,bold=True)
+        if t:
+            text(self.layer('Index'),.65,2.52,t,9.7,bold=True)
         write(self.fig,self.over)
         join(self.out,self.w,self.h,[(self.raw,0,0,'Artwork'),(self.over,0,0,'Annotations')])
         preview(self.out.with_suffix('.pdf'))
 def assemble(name,w,h,panels,make_panel=Panel):
+    panels = list(panels)
+    labels = [panel[0] for panel in panels]
+    if (not labels or len(labels) != len(set(labels)) or
+            (labels != [''] and any(not label.strip() for label in labels))):
+        raise ValueError('Use unique panel labels or a single unlettered panel')
     defaults()
     for folder in ['layers','figures','lab-notebook']:Path(folder).mkdir(exist_ok=True)
     placements=[]; records=[]
     for t,x,y,u,v,plot,annotation in panels:
         assert not any(min(x+u,l+a)-max(x,l)>.001 and min(y+v,k+b)-max(y,k)>.001 for l,k,a,b in [d['mm'] for d in records])
-        p=make_panel(name+t,u,v)
+        p=make_panel(name+(t or '-panel'),u,v)
         plot(p)
         p.export(t,annotation)
-        placements.append((p.out,x,y,t))
+        placements.append((p.out,x,y,t or 'Panel'))
         records.append(manifest(p,x,y))
     dest=Path('figures')/name
     join(dest,w,h,placements)

@@ -34,6 +34,36 @@ RULES = {
 
 
 class CheckPlate(unittest.TestCase):
+    def test_ordered_marker_instances(self):
+        group = b"""<g id="scatter" transform="translate(3 4)">
+        <defs><path id="dot" d="M 0 1 L 1 1"/></defs>
+        <use href="#dot" x="8" y="2"/>
+        <g transform="translate(-1)"><use href="#dot" x="5" y="6"/></g></g>"""
+        svg = SVG.replace(b'</svg>', group + b'</svg>')
+        spec = deepcopy(RULES)
+        spec['bindings']['scatter'] = {'uses': [[11, 6], [7, 10]]}
+        self.assertTrue(check(svg, spec)['ok'])
+        painted = svg.replace(b'<use ', b'<use style="fill: #257d8b" ')
+        swapped = painted.replace(b'#257d8b', b'#68BED9', 1)
+        self.assertTrue(check(swapped, spec)['ok'])
+        fixed = deepcopy(spec)
+        fixed['bindings']['scatter']['fill'] = '#257D8B'
+        self.assertTrue(check(painted, fixed)['ok'])
+        self.assertFalse(check(swapped, fixed)['ok'])
+        self.assertFalse(check(svg, fixed)['ok'])
+        self.assertFalse(check(painted.replace(b'id="dot"', b'id="dot" fill="#68BED9"'), fixed)['ok'])
+        moved = svg.replace(b'x="8"', b'x="8.1"')
+        self.assertTrue(check(moved, RULES)['ok'])
+        for bad in [moved, svg.replace(b'x="5"', b'x="nan"'),
+                    svg.replace(b'#dot', b'#missing'), svg.replace(b'<use ', b'<use transform="scale(2)" '),
+                    svg.replace(b'<path id="dot"', b'<path id="dot"/><path id="dot"'),
+                    svg.replace(b'</svg>', b'<use href="#dot"/></svg>').replace(b'x="8"', b'x="4"')]:
+            self.assertFalse(check(bad, spec)['ok'])
+        spec['bindings']['scatter']['uses'].reverse()
+        self.assertFalse(check(svg, spec)['ok'])
+        spec['bindings']['scatter']['uses'].pop()
+        self.assertFalse(check(svg, spec)['ok'])
+
     def test_complete(self):
         report = check(SVG, RULES)
         self.assertTrue(report["ok"], report)

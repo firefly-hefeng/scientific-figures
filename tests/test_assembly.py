@@ -37,6 +37,18 @@ class CheckedAssembly(unittest.TestCase):
             assemble_checked('demo', 30, 24, self.panels)
         self.assertFalse(Path('figures/demo.svg').exists())
 
+    def test_single_without_label_preserves_component(self):
+        panels = [('', *self.panels[0][1:])]
+        self.rules['labels'] = {}
+        report = assemble_checked('demo', 30, 24, panels, rules=self.rules)
+        self.assertEqual(report['labels'], 0)
+        self.assertNotEqual(sha('figures/demo.svg'), sha('figures/demo-panel.svg'))
+        data = json.loads(Path('lab-notebook/demo.json').read_text(encoding='utf-8'))
+        for file, digest in data['panels'][0]['sha256'].items():
+            self.assertEqual(sha(file), digest)
+        with self.assertRaisesRegex(ValueError, 'unique panel labels'):
+            assemble_checked('demo', 30, 24, panels + self.panels, rules=self.rules)
+
     def test_accept_and_reject_with_persisted_rules(self):
         report = assemble_checked('demo', 30, 24, self.panels, rules=self.rules)
         self.assertEqual(report['bindings_verified'], 1)

@@ -98,10 +98,53 @@ def _vertices(node):
     return points
 
 
-def _verify_binding(target, rule, parents):
+def _verify_position(actual, desired, offset, index):
+    x, y = _position(actual)
+    u, v = _position(desired)
+    dx, dy = offset
+    if abs(x + dx - u) > TOLERANCE or abs(y + dy - v) > TOLERANCE:
+        raise ValueError(f'position mismatch at point {index + 1}')
+
+
+def _direct_fill(node):
+    values = [node.get('fill')] if 'fill' in node.attrib else []
+    for declaration in node.get('style', '').split(';'):
+        key, _, value = declaration.partition(':')
+        if key.strip().lower() == 'fill':
+            values.append(value.strip())
+    if len(values) > 1:
+        raise ValueError('ambiguous marker fill')
+    return values[0].upper() if values else None
+
+
+def _verify_uses(target, rule, parents, ids):
+    """Compare ordered instance origins and optional explicit series fill."""
+    expected = rule['uses']
+    fill = rule.get('fill')
+    if 'fill' in rule and (not isinstance(fill, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', fill)):
+        raise ValueError('expected series fill as #RRGGBB')
+    nodes = [node for node in target.iter() if tag(node) == 'use']
+    if not nodes or not isinstance(expected, (tuple, list)) or len(nodes) != len(expected):
+        raise ValueError('use count mismatch')
+    for index, (node, desired) in enumerate(zip(nodes, expected)):
+        refs = [node.get(k) for k in ('href', '{http://www.w3.org/1999/xlink}href') if k in node.attrib]
+        if len(refs) != 1 or not refs[0].startswith('#') or len(refs[0]) < 2:
+            raise ValueError('expected one local marker reference')
+        source = ids.get(refs[0][1:])
+        if source is None or tag(source) != 'path' or source.get('transform'):
+            raise ValueError('expected one untransformed marker path')
+        if fill and (_direct_fill(source) is not None or _direct_fill(node) != fill.upper()):
+            raise ValueError(f'marker fill mismatch at point {index + 1}')
+        actual = (float(node.get('x', '0')), float(node.get('y', '0')))
+        _verify_position(actual, desired, _offset(node, parents), index)
+
+
+def _verify_binding(target, rule, parents, ids):
     keys = set(rule) if isinstance(rule, dict) else set()
+    if keys in ({'uses'}, {'uses', 'fill'}):
+        return _verify_uses(target, rule, parents, ids)
     if keys not in ({'text'}, {'text', 'at'}, {'points'}):
-        raise ValueError('expected text, text with at, or points')
+        raise ValueError('expected text, text with at, points or uses')
     kind = 'text' if 'text' in rule else 'path'
     matches = [node for node in target.iter() if tag(node) == kind]
     if len(matches) != 1:
@@ -122,12 +165,9 @@ def _verify_binding(target, rule, parents):
         expected = rule['points']
         if not isinstance(expected, (tuple, list)) or len(vertices) != len(expected):
             raise ValueError('vertex count mismatch')
-    dx, dy = _offset(mark, parents)
+    offset = _offset(mark, parents)
     for index, (actual, desired) in enumerate(zip(vertices, expected)):
-        x, y = _position(actual)
-        u, v = _position(desired)
-        if abs(x + dx - u) > TOLERANCE or abs(y + dy - v) > TOLERANCE:
-            raise ValueError(f'position mismatch at point {index + 1}')
+        _verify_position(actual, desired, offset, index)
 
 
 def _check_bindings(root, bindings, errors):
@@ -141,7 +181,7 @@ def _check_bindings(root, bindings, errors):
     targets = {}
     for node in root.iter():
         key = node.get('id')
-        if key in bindings:
+        if key:
             targets[key] = None if key in targets else node
     checked = 0
     for key, rule in bindings.items():
@@ -150,7 +190,7 @@ def _check_bindings(root, bindings, errors):
                 raise ValueError('missing ID')
             if targets[key] is None:
                 raise ValueError('duplicate ID')
-            _verify_binding(targets[key], rule, parents)
+            _verify_binding(targets[key], rule, parents, targets)
             checked += 1
         except (ValueError, OverflowError) as exc:
             errors.add(f'binding {key}: {exc}')

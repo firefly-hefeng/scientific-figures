@@ -150,7 +150,10 @@ python scripts/render.py all --out build
 
 ```sh
 python scripts/style_guard.py figures/F01.svg lab-notebook/rules/F01.json
+python scripts/layout_guard.py figures/F01.pdf figures/F01.svg --width-mm 180 --report lab-notebook/F01-layout.json
 ```
+
+用 `uses` 登记散点系列，按绘图顺序核对每个引用符号的锚点。第二条命令用 PyMuPDF 比对单页 PDF 与 SVG 的尺寸和字符计数。按目标栏宽检查预警，再分别打开两种成图核对图例、裁切和遮挡。
 
 ## 数据与图像来源
 

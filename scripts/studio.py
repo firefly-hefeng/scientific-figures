@@ -87,6 +87,7 @@ def manifest(panel,x,y):
 class Panel:
     def __init__(self,key,w,h):
         self.w,self.h=w,h
+        self.index_at=(.65,2.52)
         self.raw=Path('layers')/(key+'-base')
         self.over=Path('layers')/(key+'-annotations')
         self.out=Path('figures')/key
@@ -105,7 +106,7 @@ class Panel:
         self.fig=plt.figure(figsize=(self.w/25.4,self.h/25.4))
         if notes:notes(self)
         if t:
-            text(self.layer('Index'),.65,2.52,t,9.7,bold=True)
+            text(self.layer('Index'),*self.index_at,t,9.7,bold=True)
         write(self.fig,self.over)
         join(self.out,self.w,self.h,[(self.raw,0,0,'Artwork'),(self.over,0,0,'Annotations')])
         preview(self.out.with_suffix('.pdf'))

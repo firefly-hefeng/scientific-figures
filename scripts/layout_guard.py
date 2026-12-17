@@ -48,7 +48,34 @@ def screen(page):
             edge.append(item)
     return letters(''.join(chars)), dict(
         text_spans=len(spans), min_pt=min((s['pt'] for _, s in spans), default=None),
-        small=small, edge=edge, outside=outside, overlaps=intersections(spans))
+        small=small, edge=edge, outside=outside, overlaps=intersections(spans),
+        line_crossings=line_crossings(page, spans))
+
+
+def line_crossings(page, spans):
+    """Flag long, solid orthogonal strokes crossing the interior of a text span."""
+    hits = []
+    for drawing in page.get_drawings():
+        if drawing['type'] != 's' or (drawing.get('dashes') or '').replace(' ', '') not in ('', '[]0'):
+            continue
+        for segment in drawing['items']:
+            if segment[0] != 'l':
+                continue
+            _, a, b = segment
+            dx, dy = abs(a.x - b.x), abs(a.y - b.y)
+            if max(dx, dy) < 12 or min(dx, dy) > .01:
+                continue
+            axis = int(dy > dx)
+            lo, hi = sorted([a[axis], b[axis]])
+            pos = a[1-axis]
+            for box, entry in spans:
+                low, high = box[1-axis], box[3-axis]
+                if not low + .18*(high-low) < pos < high - .18*(high-low):
+                    continue
+                overlap = min(hi, box[axis+2]) - max(lo, box[axis])
+                if overlap > .55 * (box[axis+2] - box[axis]):
+                    hits.append(dict(span=entry, line_pt=[round(x, 2) for x in (*a, *b)]))
+    return hits
 
 
 def intersections(spans):
@@ -118,7 +145,7 @@ def check(pdf_path, svg_path, width_mm=None):
     metrics.update(screen_svg(art))
     if svg_chars and not metrics['svg_spans']:
         review.append('SVG renderer extracted no spans')
-    for key in ('small', 'edge', 'overlaps', 'svg_edge', 'svg_overlaps'):
+    for key in ('small', 'edge', 'overlaps', 'line_crossings', 'svg_edge', 'svg_overlaps'):
         if metrics[key]:
             review.append(f'{key} ({len(metrics[key])})')
     if not actual:

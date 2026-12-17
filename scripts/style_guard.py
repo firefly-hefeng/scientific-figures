@@ -197,6 +197,76 @@ def _check_bindings(root, bindings, errors):
     return checked
 
 
+def _declared(mark, key):
+    values = [mark.get(key)] if key in mark.attrib else []
+    for declaration in mark.get('style', '').split(';'):
+        name, _, value = declaration.partition(':')
+        if name.strip().lower() == key:
+            values.append(value.strip())
+    if len(values) != 1:
+        raise ValueError('expected one direct declaration for ' + key)
+    return values[0].strip()
+
+
+def _check_appearance(root, rules, errors):
+    """Check direct paint, line and type settings on unambiguously named marks."""
+    if not isinstance(rules, dict):
+        errors.add('appearance must map SVG IDs to properties')
+        return 0
+    if not rules:
+        return 0
+    parents = {child: parent for parent in root.iter() for child in parent}
+    ids = {}
+    for node in root.iter():
+        key = node.get('id')
+        if key in rules:
+            ids[key] = None if key in ids else node
+    checked = 0
+    for key, props in rules.items():
+        try:
+            target = ids.get(key)
+            if target is None or not isinstance(key, str) or not key.strip():
+                raise ValueError('missing or duplicate ID')
+            if not isinstance(props, dict) or not props:
+                raise ValueError('empty or invalid appearance rule')
+            marks = [n for n in target.iter() if tag(n) in
+                     ('path', 'rect', 'line', 'polygon', 'polyline', 'circle',
+                      'ellipse', 'text', 'use', 'image')]
+            if len(marks) != 1 or tag(marks[0]) in ('image', 'use') or len(marks[0]):
+                raise ValueError('expected one simple shape or text')
+            m = marks[0]
+            _offset(m, parents)
+            for prop, desired in props.items():
+                if prop not in ('fill', 'stroke', 'stroke-width', 'stroke-dasharray',
+                                'font-size', 'font-weight'):
+                    raise ValueError('unsupported appearance property')
+                actual = _declared(m, prop)
+                if prop in ('fill', 'stroke'):
+                    matches = (isinstance(desired, str) and
+                               re.fullmatch(r'#[a-fA-F0-9]{6}|none', desired) and
+                               NEUTRALS.get(actual.lower(), actual.upper()) == desired.upper())
+                else:
+                    if prop.startswith('font-') and tag(m) != 'text':
+                        raise ValueError('expected a text element')
+                    if prop == 'stroke-dasharray':
+                        parts = re.split(SEP, actual)
+                        exp = desired
+                    else:
+                        parts = [actual[:-2] if actual.endswith('px') and prop != 'font-weight' else actual]
+                        exp = [desired]
+                    matches = (isinstance(exp, list) and len(parts) == len(exp) and
+                               all(type(v) in (float, int) and math.isfinite(v) and v >= 0
+                                   and re.fullmatch(SCALAR, part)
+                                   and abs(float(part) - v) <= 1e-5
+                                   for part, v in zip(parts, exp)))
+                if not matches:
+                    raise ValueError(prop + ' mismatch')
+            checked += 1
+        except (ValueError, OverflowError) as exc:
+            errors.add(f'appearance {key}: {exc}')
+    return checked
+
+
 def check(svg, spec, partial=False):
     """Partial permits a subset for components. Always check the assembled plate in full."""
     if not isinstance(svg, bytes):
@@ -299,20 +369,78 @@ def check(svg, spec, partial=False):
             errors.add('numeric values changed')
     bindings = spec.get('bindings', {})
     verified = 0 if partial else _check_bindings(root, bindings, errors)
+    appearance = spec.get('appearance', {})
+    styled = 0 if partial else _check_appearance(root, appearance, errors)
     return dict(
         ok=not errors, errors=sorted(errors), palette=spec['palette'], inks=sorted(swatches),
+        appearance_verified=styled, appearance_requested=len(appearance) if isinstance(appearance, dict) else 0,
         bindings_verified=verified, bindings_requested=len(bindings) if isinstance(bindings, dict) else 0,
         partial=partial, labels=sum(words.values()), numbers=len(numbers), images=sum(embedded.values()),
     )
+
+
+def paint_only_digest(svg):
+    """Compare fixed exports modulo palette inks and Matplotlib marker hashes."""
+    data = svg if isinstance(svg, bytes) else Path(svg).read_bytes()
+    if re.search(br'<!ENTITY|<\?xml-stylesheet', data, re.I):
+        raise ValueError('External definitions or entities')
+    root = ET.fromstring(data)
+    if tag(root) != 'svg':
+        raise ValueError('Expected SVG')
+
+    def color(value):
+        stripped = value.strip()
+        if re.fullmatch(r'#[a-fA-F0-9]{6}', stripped) and stripped.lower() not in ('#000000', '#ffffff'):
+            return '<ink>'
+        return value
+
+    # Matplotlib's marker hash includes the color. Preserve the reference graph
+    # by numbering only path definitions in the same document order.
+    ids = Counter(node.get('id') for node in root.iter() if node.get('id'))
+    if any(count > 1 for count in ids.values()):
+        raise ValueError('Recolor comparison needs unique IDs')
+    markers = {}
+    for defs in root.iter():
+        if tag(defs) == 'defs':
+            for node in defs:
+                key = node.get('id', '')
+                if tag(node) == 'path' and re.fullmatch(r'(?:item[0-9]+_)*m[0-9a-f]{10}', key):
+                    markers[key] = f'<marker:{len(markers)}>'
+    for node in root.iter():
+        if node.get('id') in markers:
+            node.set('id', markers[node.get('id')])
+        if tag(node) == 'use':
+            for href in ('href', '{http://www.w3.org/1999/xlink}href'):
+                target = node.get(href, '')
+                if target.startswith('#') and target[1:] in markers:
+                    node.set(href, '#' + markers[target[1:]])
+        for key in ('fill', 'stroke'):
+            if key in node.attrib:
+                node.set(key, color(node.get(key)))
+        if 'style' in node.attrib:
+            fields = []
+            for decl in node.get('style').split(';'):
+                name, sep, value = decl.partition(':')
+                if name.strip().lower() in ('fill', 'stroke'):
+                    value = color(value)
+                fields.append(name + sep + value)
+            node.set('style', ';'.join(fields))
+    return hashlib.sha256(ET.tostring(root, encoding='utf-8')).hexdigest()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('svg', type=Path)
     parser.add_argument('rules', type=Path)
+    parser.add_argument('--recolor-of', type=Path, help='Verify the same export with only palette inks changed')
     args = parser.parse_args()
     try:
         report = check(args.svg, json.loads(args.rules.read_text(encoding='utf-8-sig')))
+        if args.recolor_of:
+            report['same_layout'] = paint_only_digest(args.svg) == paint_only_digest(args.recolor_of)
+            if not report['same_layout']:
+                report['errors'].append('Recolor comparison differs outside permitted colors')
+                report['ok'] = False
     except (ValueError, KeyError, OSError, TypeError, OverflowError, ET.ParseError) as exc:
         report = {'ok': False, 'errors': [str(exc)]}
     print(json.dumps(report, ensure_ascii=False, indent=2))

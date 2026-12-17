@@ -27,6 +27,14 @@
 **Layers**　Add confidence bands and marginal densities to plots. Edit illustrations layer by layer.<br>
 **Layout**　Place panels in millimetres and align heatmaps, ridgelines and forest plots row by row.
 
+### Choose the figure by the question
+
+Use Venn diagrams for membership and UpSet for comparing exact intersections. An additive waterfall reconciles a running balance. A ranked waterfall shows individual changes alongside the original paired measurements in the same order.
+
+[CSV formats and commands](references/chart-selection.md) · [Four simulated inputs](references/inputs)
+
+![Venn, UpSet and two kinds of waterfall charts on simulated inputs](references/chart-gallery.png)
+
 ---
 
 <a id="gallery"></a>

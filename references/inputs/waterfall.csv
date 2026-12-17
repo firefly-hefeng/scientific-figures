@@ -1,0 +1,11 @@
+label,kind,value
+Opening,start,9.4
+Heating,change,-14.6
+Optics,change,-5.8
+Dawn,subtotal,-11
+Solar,change,26.2
+Control,change,-2.6
+Standby,change,-0.02
+Backup,change,0
+Uplink,change,-6.28
+Closing,end,6.3

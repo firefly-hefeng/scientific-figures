@@ -1,6 +1,6 @@
 ---
 name: scientific-figures
-description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for statistical plots, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研绘图、科学配色、组学与病理图、机制示意、复杂组图拼版和投稿前审校。
+description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for statistical plots, set intersections, waterfall charts, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研选图、韦恩图、UpSet、瀑布图、科学配色、机制示意、组图拼版和投稿前审校。
 ---
 
 # 科研绘图与主图拼版
@@ -11,6 +11,12 @@ description: Create, refine and review reproducible scientific figures from data
 - 以当前 `SKILL.md` 所在目录定位 `scripts/`、`references/` 和 `requirements.txt`。在用户项目中保存代码、图件与记录。安装目录可以只读，工作目录可以在别处。
 - 使用当前环境提供的文件、代码执行和图像查看工具。已有 R、Python 或专业矢量工作流时优先沿用。若无法运行代码，交付可运行脚本和所需输入说明。若无法查看图像，明确哪些图件尚未目视复核。
 - 仅在重绘随附示例时调用 [render.py](scripts/render.py)，按需选择 `quant`、`microscopy`、`tissue`、`dense` 或 `all`。依赖和命令见[复现方法](references/production.md)。处理用户数据时按字段、实验设计与输出尺寸改写项目脚本。
+
+## 优先选能增加读数的图型
+
+- 用户没有指定图型时，先判断读者要比较什么。若有几种同样严谨的方案，优先考虑能呈现更多可核查关系的专业图型，再加一项有用的细节。例如把共享成员和集合规模放在一起，或把变化幅度与原始配对值按同一顺序对齐。按[选图与二次加工](references/chart-selection.md)挑选，检查目标栏宽下能否直接读出主比较。保留用户明确指定的合理图型。
+- 集合交叠先试韦恩图，组合多或要精确排序时优先 UpSet。依次可加的收支分解先试桥式瀑布图，独立对象的相对变化先试排序瀑布图并配原值。四种均有随附脚本，输入格式见选图指南。避免把独立消融结果累计、用边际总量猜交集或把缺失画成零。
+- 需要比较分布、配对差、效应区间或分层一致性时，主动考虑雨云图、配对估计图、森林图、同尺度小多图等。若普通图已经回答全部问题，或升级会遮挡个体、模糊分母、破坏顺序，就保留清晰的基础图。选图理由记入实验记录，图内只留必要标注。
 
 ## 新图交付的硬性检查
 

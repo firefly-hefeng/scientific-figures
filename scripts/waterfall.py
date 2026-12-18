@@ -154,19 +154,21 @@ class Artwork:
                  {'font-size': size}, lambda a: a.text(x, y, label, ha=ha, va='baseline',
                  fontsize=size, weight='bold' if bold else 'normal', gid=key, parse_math=False))
 
-    def shape(self, group, key, pts, fill=None, lw=.45):
-        pen = {'stroke': BLACK, 'stroke-width': lw}
+    def shape(self, group, key, pts, fill=None, lw=.45, stroke=BLACK):
+        pen = {'stroke': stroke}
+        if stroke != 'none':
+            pen['stroke-width'] = lw
         if fill:
             pen['fill'] = fill
             def draw(ax):
                 # Polygon drops the last corner if two levels become identical
                 # at float precision. Always specify all corners and CLOSEPOLY.
                 outline = S.Path2(pts + [pts[0]], closed=True)
-                ax.add_patch(S.PathPatch(outline, facecolor=fill, edgecolor=BLACK,
+                ax.add_patch(S.PathPatch(outline, facecolor=fill, edgecolor=stroke,
                                          linewidth=lw, gid=key, zorder=3))
         else:
             def draw(ax):
-                ax.plot(*zip(*pts), lw=lw, color=BLACK, solid_capstyle='butt', gid=key)
+                ax.plot(*zip(*pts), lw=lw, color=stroke, solid_capstyle='butt', gid=key)
         self.add(0, group, key, dict(points=[[x*S.mm, y*S.mm] for x, y in pts]), pen, draw)
 
     def box(self, group, key, x, width, first, last, color):

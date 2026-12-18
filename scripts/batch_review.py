@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 import pymupdf as pdf
 from layout_guard import length, PT
-from palettes import palettes
+from palettes import palettes, paper_mix
 from style_guard import tag, _vertices, _offset
 
 
@@ -86,7 +86,13 @@ def inspect_svg(path, checks=()):
         for attr in ('style', 'fill', 'stroke'):
             inks.update(re.findall(r'#[0-9A-F]{6}\b', node.get(attr, '').upper()))
     inks -= {'#FFFFFF', '#000000'}
-    cards = [name for name, card in palettes.items() if inks and inks <= set(card)]
+    # Identify candidate cards only. The exact recipes must still pass style_guard.
+    cards = []
+    for name, card in palettes.items():
+        allowed = {paper_mix(name, source, part) for source in (*card, '#000000')
+                   for part in (25, 40, 60, 80)}
+        if inks and inks <= allowed.union(card):
+            cards.append(name)
     intervals = sum(k.endswith('-ci') and all(k[:-3]+s in ids for s in ('-cap0', '-cap1', '-value'))
                     for k in ids)
     for rule in checks:

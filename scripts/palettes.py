@@ -8,3 +8,32 @@ palettes={key:['#'+v for v in row.split()] for key,row in [
 ('Canopy','B8DBB3 72B063 719AAC E29135 94C6CD 4A5F7E'),
 ('Lilac','B7B7EB 9D9EA3 EAB883 9BBBE1 F09BA0'),
 ('Garnet','8D2F25 4E1945 CB9475 8CBF87 3E608D 909291')]}
+
+
+def paper_mix(card, source, percent):
+    """Flatten a measured fraction of one ink onto white in encoded sRGB."""
+    if (card not in palettes or source not in (*palettes[card], '#000000')
+            or type(percent) is not int or percent not in (25, 40, 60, 80)):
+        raise ValueError('Use one original card ink or black, and 25, 40, 60 or 80 percent')
+    channels = [int(source[j:j+2], 16) for j in (1, 3, 5)]
+    return '#' + ''.join(f'{(v*percent+255*(100-percent)+50)//100:02X}' for v in channels)
+
+
+def tint(spec, source_hex, percent):
+    """Register the recipe in the pre-render spec. No translucent objects are exported."""
+    if spec.get('strict_colors'):
+        return source_hex
+    ink = paper_mix(spec['palette'], source_hex, percent)
+    spec.setdefault('tints', {})[ink] = [source_hex, percent]
+    return ink
+
+
+def verified_tints(spec):
+    recipes = spec.get('tints', {})
+    if not isinstance(recipes, dict) or (recipes and spec.get('strict_colors')):
+        raise ValueError('Unexpected tint recipes')
+    for color, recipe in recipes.items():
+        if (not isinstance(recipe, list) or len(recipe) != 2
+                or color != paper_mix(spec['palette'], *recipe)):
+            raise ValueError('Invalid tint recipe')
+    return set(recipes)

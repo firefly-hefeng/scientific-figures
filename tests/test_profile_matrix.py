@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+from statistics import mean, median
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'scripts'))
 import profile_matrix as pm
 from style_guard import check
+
+DEMO = ROOT/'references/inputs/profile.csv'
 
 
 class ProfileTests(unittest.TestCase):
@@ -61,7 +64,7 @@ class ProfileTests(unittest.TestCase):
             pm.render(self.csv, 'Tied', 'cluster')
 
     def test_demo_tree_uses_only_complete_rows_and_preserves_partial_rows(self):
-        matrix = pm.read_matrix(ROOT/'references/inputs/profile.csv', 'Pearson r')
+        matrix = pm.read_matrix(DEMO, 'Pearson r')
         plan = pm.plan(matrix, 'cluster')
         self.assertEqual(plan['rows'][-2:], [9,16])
         self.assertEqual(sorted(plan['rows']), list(range(17)))
@@ -77,12 +80,145 @@ class ProfileTests(unittest.TestCase):
                 self.assertEqual(size, len(u)+len(v))
                 nodes.append(u+v)
 
+    def test_invalid_edition_or_focus_writes_nothing(self):
+        for view, opts in [('atlas', dict(edition='unknown')), ('atlas', dict(focus='A99')),
+                           ('cluster', dict(focus='A09')), ('bars', dict(focus='A09')),
+                           ('heat', dict(focus='A09'))]:
+            with self.subTest(view=view, opts=opts), self.assertRaises(ValueError):
+                pm.render(DEMO, 'Invalid', view, **opts)
+        self.assertFalse(Path('lab-notebook').exists())
+        self.assertFalse(Path('figures').exists())
+
+    def render_demo(self, view, edition='main', **opts):
+        name = view + '-' + edition
+        report = pm.render(DEMO, name, view, 'Pearson r', edition=edition, **opts)
+        rules = json.loads(Path(f'lab-notebook/rules/{name}.json').read_text('utf8'))
+        self.assertEqual(rules['edition'], edition)
+        self.assertEqual(report['bindings_verified'], len(rules['bindings']))
+        self.assertEqual(report['appearance_verified'], len(rules['appearance']))
+        if opts.get('strict_colors'):
+            self.assertTrue(rules['strict_colors'])
+            self.assertFalse(rules.get('tints'))
+            self.assertEqual(set(report['inks']), {*pm.INK, pm.BLACK, pm.WHITE})
+        return rules
+
+    def test_main_heat_sign_zero_and_tied_minima(self):
+        rules = self.render_demo('heat', strict_colors=True)
+        marks, paints = rules['bindings'], rules['appearance']
+        self.assertIn('item0_item0_minus-key', marks)
+        self.assertEqual(marks['item0_item1_minus-key-text']['text'], 'Negative')
+        self.assertIn('item0_item0_minus-r8-c2', marks)
+        self.assertNotIn('item0_item1_value-r8-c2', marks)
+        self.assertEqual(marks['item0_item1_value-r8-c4']['text'], '0')
+        self.assertEqual(marks['item0_item1_read-8']['text'], '2 / 5')
+        self.assertEqual(marks['item0_item1_read-16']['text'], '2 / 4')
+        self.assertIn('item0_item0_missing-r16-c3-1', marks)
+        self.assertNotIn('item0_item1_value-r16-c3', marks)
+        for col in (1, 4):
+            key = f'r16-c{col}'
+            self.assertEqual(marks['item0_item1_value-'+key]['text'], '−0.11')
+            self.assertNotIn('item0_item0_minus-'+key, marks)
+            self.assertEqual(paints['item0_item0_tile-'+key]['stroke-width'],
+                             paints['item0_item0_lowest']['stroke-width'])
+
+    def test_main_bars_and_cluster(self):
+        bars = self.render_demo('bars')['bindings']
+        tiny = {k: v['text'] for k, v in bars.items() if k.startswith('item0_item1_value-r')}
+        self.assertEqual(tiny, {'item0_item1_value-r12-c0': '+0.02', 'item0_item1_value-r15-c4': '+0.02'})
+        self.assertEqual(bars['item0_item1_echo8']['text'], bars['item0_item1_row8']['text'])
+        self.assertIn('item0_item0_zero-r8-c4', bars)
+        self.assertIn('item0_item0_missing-r9-c1-1', bars)
+        for col, value in [(0, -.55), (1, .26)]:
+            bar = bars[f'item0_item0_bar-r8-c{col}']['points']
+            left, right = bars[f'item0_item0_axis{col}']['points']
+            self.assertAlmostEqual((bar[1][0]-bar[0][0])/(right[0]-left[0]), value/1.8)
+        cluster = self.render_demo('cluster')['bindings']
+        self.assertNotIn('item0_item0_selected', cluster)
+        self.assertIn('item1_item0_minus-key', cluster)
+        self.assertEqual(cluster['item1_item1_pos9']['text'], '3 / 4')
+        self.assertEqual(cluster['item1_item1_pos16']['text'], '2 / 4')
+
+    def assert_diamond(self, mark):
+        points = mark['points']
+        self.assertEqual(len(points), 4)
+        x, y = map(mean, zip(*points))
+        self.assertEqual(sum(math.isclose(u, x) for u, v in points), 2)
+        self.assertEqual(sum(math.isclose(v, y) for u, v in points), 2)
+        self.assertEqual(len(set(map(tuple, points))), 4)
+        return x, y
+
+    def test_atlas_partial_focus_and_half_step_median(self):
+        self.read()
+        pm.render(self.csv, 'Partial', 'atlas', focus='S')
+        marks = json.loads(Path('lab-notebook/rules/Partial.json').read_text('utf8'))['bindings']
+        self.assertNotIn('item2_item0_obs-r1-c1', marks)
+        for c in (0, 2):
+            self.assert_diamond(marks[f'item2_item0_obs-r1-c{c}'])
+        self.assertEqual(marks['item2_item1_count1']['text'], '3')
+        self.assertEqual(marks['item2_item1_median2']['text'], '−0.05')
+
+    def test_atlas_observations_focus_and_columns(self):
+        matrix = pm.read_matrix(DEMO, 'Pearson r')
+        expected = {f'item2_item0_obs-r{r}-c{c}': (r, c, value)
+                    for r, row in enumerate(matrix.values) for c, value in enumerate(row)
+                    if value is not None}
+        self.assertEqual(len(expected), 83)
+        for edition in ('main', 'detail'):
+            with self.subTest(edition=edition):
+                rules = self.render_demo('atlas', edition, focus='A09', strict_colors=edition == 'main')
+                marks = rules['bindings']
+                record = json.loads(Path(f'lab-notebook/atlas-{edition}-matrix.json').read_text('utf8'))
+                self.assertEqual(record['focus'], 'A09')
+                self.assertEqual(marks['item0_item1_row8']['text'], 'A09')
+                self.assertEqual(marks['item2_item1_focus-name']['text'], 'A09')
+                self.assert_diamond(marks['item2_item0_focus'])
+                _, row_y = self.assert_diamond(marks['item0_item0_selected'])
+                self.assertAlmostEqual(row_y, mean(y for x, y in marks['item0_item0_tile-r8-c4']['points']))
+                if edition == 'main':
+                    self.assertEqual(marks['item1_item1_pos8']['text'], '2 / 5')
+                    left, right = marks['item1_item0_baseline']['points']
+                    for (x, y), val in zip(marks['item1_item0_span8']['points'], (-.55, .26), strict=True):
+                        self.assertAlmostEqual(y, row_y)
+                        self.assertAlmostEqual((x-left[0])/(right[0]-left[0]), (val+.9)/1.8)
+                else:
+                    self.assertEqual(marks['item1_item1_min8']['text'], '−0.55')
+                    self.assertEqual(marks['item1_item1_max8']['text'], '0.26')
+                self.assertEqual({k for k in marks if k.startswith('item2_item0_obs-')}, set(expected))
+                # Invert the actual axis so horizontal dodging can never mask a shifted reading.
+                bottom = marks['item2_item0_tick-3']['points'][0][1]
+                top = marks['item2_item0_tick3']['points'][0][1]
+                for key, (r, c, value) in expected.items():
+                    mark = marks[key]
+                    if r == 8:
+                        x, y = self.assert_diamond(mark)
+                    else:
+                        [(x, y)] = mark['uses']
+                    self.assertAlmostEqual((y-bottom)/(top-bottom), (float(value)+.9)/1.8, msg=key)
+                    tile = marks[f'item0_item0_tile-r{r}-c{c}']['points']
+                    self.assertLess(min(u for u, v in tile), x)
+                    self.assertGreater(max(u for u, v in tile), x)
+                summaries = []
+                self.assertEqual(sorted(record['cols']), list(range(5)))
+                for c in record['cols']:
+                    site = matrix.sites[c]
+                    values = [row[c] for row in matrix.values if row[c] is not None]
+                    summaries.append((site, len(values), median(values)))
+                    self.assertEqual(marks[f'item2_item1_col{c}']['text'], site)
+                    self.assertEqual(marks[f'item2_item1_site{c}']['text'], site)
+                    self.assertAlmostEqual(marks[f'item2_item1_col{c}']['at'][0],
+                                           marks[f'item0_item1_site{c}']['at'][0])
+                    self.assertEqual(marks[f'item2_item1_count{c}']['text'], str(len(values)))
+                    self.assertEqual(marks[f'item2_item1_median{c}']['text'], matrix.fmt(median(values)))
+                self.assertEqual([(s['site'], s['observed'], D(s['median'])) for s in record['columns']],
+                                 summaries)
+
     def test_output_positions_sign_and_annotation_checks(self):
         self.read()
         for view in ('heat','bars','cluster'):
             report = pm.render(self.csv, view, view)
             svg = Path(f'figures/{view}.svg')
             rules = json.loads(Path(f'lab-notebook/rules/{view}.json').read_text('utf8'))
+            self.assertEqual(rules['edition'], 'detail')
             marks = rules['bindings']
             self.assertEqual(report['bindings_verified'], len(marks))
             self.assertTrue(check(svg, rules)['ok'])
@@ -94,13 +230,15 @@ class ProfileTests(unittest.TestCase):
                 marks['item0_item1_value-r0-c2']['text'] = '−0.2'
             elif view == 'bars':
                 bar = marks['item0_item0_bar-r0-c2']['points']
-                self.assertAlmostEqual((bar[1][0]-bar[0][0])/pm.S.mm, (154/6-3.6)*(-.5/.6))
+                left, right = marks['item0_item0_axis2']['points']
+                self.assertAlmostEqual((bar[1][0]-bar[0][0])/(right[0]-left[0]), -.5/1.2)
                 self.assertIn('item0_item0_zero-r0-c0', marks)
                 bar[1][0] += 1
             else:
                 total = sum(m['points'][1][0]-m['points'][0][0] for k,m in marks.items()
                             if k.startswith('item1_item0_span0-'))
-                self.assertAlmostEqual(total/pm.S.mm, 28.2*.7/1.2)
+                left, right = marks['item1_item0_baseline']['points']
+                self.assertAlmostEqual(total/(right[0]-left[0]), .7/1.2)
                 self.assertIn('item1_item0_flat1', marks)
                 marks['item1_item1_min0']['at'][0] += 1
             self.assertFalse(check(svg, rules)['ok'])

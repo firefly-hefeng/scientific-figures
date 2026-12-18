@@ -16,7 +16,7 @@ import re
 
 import studio as S
 import layout_guard
-from palettes import palettes
+from palettes import palettes, tint
 from waterfall import Artwork, font_width, plain
 
 WIDTH = 180
@@ -120,13 +120,69 @@ def percent(n, total):
     return {'0.0': '<0.1', '100.0': '>99.9'}.get(val, val)
 
 
-def absolute(art, data, inks, unit):
+def block(art, layer, key, x, width, top, bottom, ink):
+    """A fill without an outline, so narrow segments keep their true extent."""
+    art.shape(layer, key, [(x, top), (x+width, top), (x+width, bottom), (x, bottom)],
+              ink, stroke='none')
+
+
+def count_summary(art, data, inks, left, step, bw, base, scale):
+    # The five original Lilac tones have very similar grayscale luminance.
+    # Separate their lightness in the stack and its key, keeping small readouts at full ink.
+    fills = list(inks)
+    if art.rules['palette'] == 'Lilac':
+        for i, part in ((0, 60), (2, 40)):
+            if i < len(fills):
+                fills[i] = tint(art.rules, inks[i], part)
+    # Match the vertical order of the stack. Use one common 0–100% scale in every cell.
+    pitch, row0 = 5.65, base + 12.9
+    readout = max(font_width(percent(n, total), 7.35, False)
+                  for row, total in zip(data.counts, data.totals) for n in row)
+    track = min(12, step/2 - 1.8)
+    if readout > step/2 - 1 or track < 4:
+        track = 0
+    art.text('share', 1, base+5.8, 'Share (%)', left-2, True, 'left')
+    art.shape('Axes', 'divider', [(1, base+8.3), (179, base+8.3)], lw=.5,
+              stroke=tint(art.rules, '#000000', 40))
+    for i, state in enumerate(data.states):
+        y = row0 + (len(data.states)-1-i)*pitch
+        block(art, 'Key', f'key-{i}', 1, 4.3, y-1.25, y+1.25, fills[i])
+        art.text(f'state-{i}', 7, y+.9, state, left-8, ha='left')
+    for j, (group, total) in enumerate(zip(data.groups, data.totals)):
+        x = left + step*(j+.5)
+        art.text(f'group-{j}', x, base+5.8, group, step-1, True)
+        art.text(f'total-{j}', x, base-total*scale-2.1, str(total), step-1, True, size=8.45)
+        y = base
+        previous = 0
+        for i, n in enumerate(data.counts[j]):
+            key = f'g{j}-s{i}'
+            if n:
+                block(art, 'Counts', key, x-bw/2, bw, y-n*scale, y, fills[i])
+                if min(n, previous)*scale > 1:
+                    art.shape('Separators', key+'-line', [(x-bw/2, y), (x+bw/2, y)],
+                              lw=.55, stroke='#FFFFFF')
+                previous = n
+            y -= n*scale
+            row = row0 + (len(data.states)-1-i)*pitch
+            label_x = x-.65 if track else x+readout/2
+            art.text(key+'-share', label_x, row+.86, percent(n, total), readout,
+                     ha='right', size=7.35)
+            if track and not art.rules.get('strict_colors'):
+                block(art, 'Share scale', key+'-track', x+.65, track,
+                      row-.52, row+.52, tint(art.rules, inks[i], 25))
+            if n and track:
+                block(art, 'Share', key+'-bar', x+.65,
+                      track*n/total, row-.7, row+.7, inks[i])
+    return row0 + (len(data.states)-1)*pitch+3.4, track
+
+
+def absolute(art, data, inks, unit, main=False):
     left = max(27, 8.4 + max(font_width(s, 7.7, False) for s in data.states))
-    end, base = 179, 90
+    end, base = 179, 77 if main else 90
     if end-left < 115:
         raise ValueError('Shorten the state labels to fit a 180 mm chart')
     step = (end-left)/len(data.groups)
-    bw = min(24, step*.69)
+    bw = min(24, step*(.66 if main else .69))
     levels = ticks(max(data.totals))
     scale = (base-12) / levels[-1]
     art.text('unit', left, 5.2, unit + ' (n)', end-left, True, 'left', 8.3)
@@ -135,6 +191,10 @@ def absolute(art, data, inks, unit):
         y = base - n*scale
         art.shape('Axes', f'tick-{i}', [(left-1.35, y), (left, y)], lw=.53)
         art.text(f'level-{i}', left-2.7, y+.88, str(n), 22, ha='right')
+    if main:
+        height, track = count_summary(art, data, inks, left, step, bw, base, scale)
+        return height, dict(ticks=levels, mm_per_count=scale, share_scale_mm=track,
+                            readout='totals and within-group percentages')
     # If any segment cannot contain its count, give all counts the same external position.
     external = any(n and (n*scale < 3.05 or font_width(str(n), 7.2, False) >= bw-1)
                    for row in data.counts for n in row)
@@ -168,8 +228,82 @@ def absolute(art, data, inks, unit):
                                               share_scale_mm=bw, external_counts=external)
 
 
-def relative(art, data, inks, unit):
+def percent_summary(art, data, inks, unit, left):
+    # A shared denominator is justified only for complete trajectories.
+    paths = data.kind != 'group'
+    inks = [tint(art.rules, ink, 80) for ink in inks]
+    title = unit + (f' (n = {data.totals[0]})' if paths else ' (%)')
+    reserve = 0 if paths else max(13, font_width(str(max(data.totals)), 7.7, True)+4)
+    end = 175-reserve
+    labels = [[percent(n, total)+'%' for n in row]
+              for row, total in zip(data.counts, data.totals)]
+    # Zeroes also need unambiguous labels, even when their segments have no width.
+    external = any(font_width(s, 7.8, False)+2 > (end-left)*n/total
+                   for row, total, values in zip(data.counts, data.totals, labels)
+                   for n, s in zip(row, values))
+    widths = [max(font_width(state, 7.6, True)+2.8,
+                  max(font_width(s[i], 7.8, False) for s in labels)+2)
+              for i, state in enumerate(data.states)]
+    if external:
+        end -= sum(widths)+3
+    if end-left < 65:
+        raise ValueError('Shorten group or state labels to leave 65 mm for the bars')
+    full = end-left
+    step = max(8.8, min(14, 55/len(data.groups)))
+    height = min(9, .65*step)
+    head = 5.5
+    cursor = end+6 if external else 179-sum(w+6 for w in widths)
+    if not external and cursor < 5+font_width(title, 8.3, True):
+        if sum(w+6 for w in widths) > 178:
+            raise ValueError('Shorten the state labels to fit the colour key')
+        cursor = 1
+        head += 6
+    art.text('unit', 1, 5.5, title, end-1 if external else 178, True, 'left', 8.3)
+    axis = head+8
+    centres = []
+    for i, (state, w) in enumerate(zip(data.states, widths)):
+        if external:
+            centres.append(cursor+w/2)
+            art.text(f'state-{i}', cursor+w/2, axis-2.8, state, w-1, True, size=7.6)
+            block(art, 'Key', f'key-{i}', cursor+.75, w-1.5, axis-1.3, axis, inks[i])
+            cursor += w
+        else:
+            block(art, 'Key', f'key-{i}', cursor, 4.3, head-2.4, head+.3, inks[i])
+            art.text(f'state-{i}', cursor+6, head, state, w, ha='left', size=7.6)
+            cursor += w+6
+    if not paths:
+        art.text('total', 179-reserve/2, axis-1.9, 'n', reserve, True, size=8)
+    for tick in [0, 25, 50, 75, 100]:
+        x = left + full*tick/100
+        art.text(f'tick-{tick}', x, axis-2.35, str(tick)+'%', 9, size=7.35)
+        art.shape('Axes', f'line-{tick}', [(x, axis-1.4), (x, axis)], lw=.5)
+    art.shape('Axes', 'axis', [(left, axis), (end, axis)], lw=.55)
+    for j, (group, total) in enumerate(zip(data.groups, data.totals)):
+        y = axis + (j+.5)*step + .8
+        art.text(f'group-{j}', left-2.6, y+.91, group, left-3.5, True, 'right')
+        if not paths:
+            art.text(f'total-{j}', 179-reserve/2, y+.91, str(total), reserve-1, True)
+        x, previous = left, 0
+        for i, n in enumerate(data.counts[j]):
+            key = f'g{j}-s{i}'
+            width = full*n/total
+            if n:
+                block(art, 'Shares', key, x, width, y-height/2, y+height/2, inks[i])
+                if min(width, previous) > 1:
+                    art.shape('Separators', key+'-line', [(x, y-height/2), (x, y+height/2)],
+                              lw=.65, stroke='#FFFFFF')
+                previous = width
+            art.text(key+'-pct', centres[i] if external else x+width/2, y+1.16,
+                     labels[j][i], widths[i]-1 if external else width-1, size=7.8)
+            x += width
+    return axis+step*len(data.groups)+1.4, dict(full_width_mm=full,
+        shared_denominator=paths, external_percentages=external)
+
+
+def relative(art, data, inks, unit, main=False):
     left = max(18, max(font_width(k, 7.7, True) for k in data.groups)+4)
+    if main:
+        return percent_summary(art, data, inks, unit, left)
     columns = [max(10, font_width(s, 7.45, True)+2, font_width(str(max(col)), 7.6, False)+2)
                for s, col in zip(data.states, zip(*data.counts))]
     total_w = max(12, font_width(str(max(data.totals)), 7.7, True)+1.6)
@@ -211,7 +345,53 @@ def relative(art, data, inks, unit):
     return 14.7+step*len(data.groups), dict(full_width_mm=full)
 
 
-def transitions(art, data, inks, unit):
+def transfer_counts(art, data, inks, left, step, floor, rates=False):
+    """All strips beneath the ribbons share one count scale across pairs and states."""
+    size = len(data.states)
+    cell = min(30, (step-5)/size)
+    peak = max(v for table in data.transitions for row in table for v in row)
+    stride = (cell-2.2)/peak
+    short = any(font_width(s, 7.35, False) > cell-1 for s in data.states)
+    top = floor+16
+    pitch = 11.6 if rates else 7.4
+    for j, matrix in enumerate(data.transitions):
+        mid = left + (j+.5)*step
+        edge = mid-cell*size/2
+        pair = data.groups[j] + ' → ' + data.groups[j+1]
+        art.text(f'pair-{j}', mid, floor+6.1, pair, step-2, True, size=7.8)
+        if not j:
+            metric = 'Bar length (n)' if rates else 'Count (n)'
+            art.text('metric', edge-3, floor+6.1, metric, edge-4, True, 'right', 7.8)
+            art.text('from', edge-3, top-4.1, 'From ↓ To →', edge-4, False, 'right', 7.35)
+        for k in range(size):
+            x = edge+(k+.5)*cell
+            block(art, 'Destination', f'col-{j}-{k}', x-cell/2+.55,
+                  cell-1.1, top-2.65, top-1.6, inks[k])
+            art.text(f'dest-{j}-{k}', x, top-4.1, str(k+1) if short else data.states[k],
+                     cell-1, size=7.35)
+        for i, row in enumerate(matrix):
+            y = top+pitch*i+1.9
+            total = sum(row)
+            if not j:
+                name = f'{i+1} {data.states[i]}' if short else data.states[i]
+                art.text(f'from-{i}', edge-3, y+.8, name, edge-4, True, 'right', 7.55)
+                block(art, 'Source', f'row-{i}', edge-1.55, .9, y-2.1, y+2.6, inks[i])
+                if rates:
+                    art.text(f'rate-{i}', edge-3, y+5.95, 'Row %', edge-4, False, 'right', 7.15)
+            for k, count in enumerate(row):
+                x = edge+(k+.5)*cell
+                key = f'cell-{j}-{i}-{k}'
+                art.text(key+'-n', x, y+.25, str(count), cell-1, i == k, size=7.5)
+                if count:
+                    block(art, 'Transfer counts', key, x-cell/2+1.1,
+                          count*stride, y+1.25, y+2.4, inks[i])
+                if rates:
+                    label = percent(count, total)+'%' if total else '–'
+                    art.text(key+'-pct', x, y+5.95, label, cell-.6, size=7.15)
+    return top + size*pitch-1.2, stride
+
+
+def transitions(art, data, inks, unit, main=False, rates=False):
     if not data.transitions:
         raise ValueError('Cannot infer transitions from margins. Supply id or count paths')
     stages, size = len(data.groups), len(data.states)
@@ -248,7 +428,10 @@ def transitions(art, data, inks, unit):
                 art.text(f'origin-{i}', left-node_w/2-2, cy+.91, data.states[i],
                          left-node_w/2-3, True, 'right', 7.55)
             if value:
-                art.box('Nodes', f'node-{j}-{i}', x, node_w, offset, offset+h, inks[i])
+                if main:
+                    block(art, 'Nodes', f'node-{j}-{i}', x-node_w/2, node_w, offset, offset+h, inks[i])
+                else:
+                    art.box('Nodes', f'node-{j}-{i}', x, node_w, offset, offset+h, inks[i])
             art.text(f'count-{j}-{i}', x, cy+.9, str(value), node_w-1, True, size=7.65)
             offset += h+gap
         origins.append(bases)
@@ -271,7 +454,15 @@ def transitions(art, data, inks, unit):
         x, y0, y1, h = (band[key] for key in ('x_mm', 'start_mm', 'end_mm', 'height_mm'))
         top = [(x + (step-node_w)*t, y0+(y1-y0)*t*t*(3-2*t)) for t in (p/48 for p in range(49))]
         key = 'flow-{stage}-{source}-{destination}'.format(**band)
-        art.shape('Transfers', key, top + [(a, b+h) for a, b in reversed(top)], inks[band['source']], .35)
+        ink = inks[band['source']]
+        art.shape('Transfers', key, top + [(a, b+h) for a, b in reversed(top)],
+                  tint(art.rules, ink, 60) if main else ink, .5 if main else .35,
+                  stroke='#FFFFFF' if main else '#000000')
+    if main or rates:
+        height, stride = transfer_counts(art, data, inks, left, step, floor, rates)
+        return height, dict(mm_per_unit=scale, node_width_mm=node_w, stage_spacing_mm=step,
+                            bands=bands, matrix_mm_per_count=stride, matrix_measure='count',
+                            row_percentages=rates)
     # Each small matrix is centred under its own transition, with matching row and column swatches.
     row_w = min(30, (step-4)/size)
     matrix_w = row_w*size
@@ -308,28 +499,40 @@ def transitions(art, data, inks, unit):
                 else:
                     art.text(key+'-undefined', x, cy+4.95, '–', row_w-1, size=7.4)
     return top + size*8.8-1.5, dict(mm_per_unit=scale, node_width_mm=node_w,
-                                     stage_spacing_mm=step, bands=bands)
+                                     stage_spacing_mm=step, bands=bands,
+                                     matrix_measure='count labels and conditional row shares')
 
 
 MODES = {'count': absolute, 'percent': relative, 'flow': transitions}
 
 
-def render(source, name, mode, unit='Units', palette=None):
+def render(source, name, mode, unit='Units', palette=None, edition=None, strict_colors=False):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Choose a plain output stem')
     data = read_data(source)
     palette = palette or ('Porcelain' if len(data.states) == 6 else 'Estuary')
     if len(data.states) > len(SWATCHES[palette]):
         raise ValueError('Use Porcelain for six states')
+    if edition not in (None, 'main', 'detail'):
+        raise ValueError('Choose main or detail')
     S.defaults()
     art = Artwork(palette)
+    if strict_colors:
+        art.rules['strict_colors'] = True
     inks = [palettes[palette][i] for i in SWATCHES[palette][:len(data.states)]]
-    height, design = MODES[mode](art, data, inks, plain(unit))
+    # Omitted edition reproduces the original flow with conditional row strips.
+    options = dict(main=edition == 'main')
+    if mode == 'flow':
+        options['rates'] = edition == 'detail'
+    height, design = MODES[mode](art, data, inks, plain(unit), **options)
     panel = ('', 0, 0, WIDTH, height, art.paint(0), art.paint(1))
     report = S.assemble_checked(name, WIDTH, height, [panel], rules=art.rules)
     pdf = Path('figures') / (name+'.pdf')
     layout = layout_guard.check(pdf, pdf.with_suffix('.svg'), WIDTH)
-    record = dict(mode=mode, palette=palette, inks=inks, unit=unit, totals=data.totals, **vars(data),
+    record = dict(mode=mode, edition=edition or 'detail', legacy_flow=mode == 'flow' and edition is None,
+                  strict_colors=strict_colors,
+                  palette=palette, inks=inks, tints=art.rules.get('tints', {}),
+                  unit=unit, totals=data.totals, **vars(data),
                   design=design, source_sha256=S.sha(source), script_sha256=S.sha(__file__),
                   figure_sha256={ext: S.sha(pdf.with_suffix(ext)) for ext in ['.pdf', '.svg', '.png']},
                   matplotlib=S.mpl.__version__)
@@ -348,9 +551,13 @@ if __name__ == '__main__':
     cli.add_argument('--mode', choices=MODES, required=True)
     cli.add_argument('--unit', default='Units')
     cli.add_argument('--palette', choices=SWATCHES)
+    cli.add_argument('--edition', choices=('main', 'detail'),
+                     help='Use main for a compact readout, detail for annotations, omit for legacy output')
+    cli.add_argument('--strict-colors', action='store_true', help='Use only the original palette and black/white')
     args = cli.parse_args()
     try:
-        result = render(args.csv, args.name, args.mode, args.unit, args.palette)
+        result = render(args.csv, args.name, args.mode, args.unit, args.palette,
+                        args.edition, args.strict_colors)
     except (ValueError, OSError, csv.Error) as exc:
         cli.error(str(exc))
     print(args.name, 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])

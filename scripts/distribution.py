@@ -12,7 +12,7 @@ from matplotlib.ticker import MaxNLocator
 import layout_guard
 import studio as S
 from paired_plate import Marks
-from palettes import palettes
+from palettes import palettes, tint
 from waterfall import font_width
 
 
@@ -97,7 +97,91 @@ def axis(a, x, ticks, y, unit):
     a.label('unit', (x(ticks[0])+x(ticks[-1]))/2, y+9.2, unit, 'center', True, 7.7)
 
 
-def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcelain'):
+def tail_scale(b, limits, top, bottom):
+    """Distances from a shared origin are positive percentages on either side."""
+    center, radius = 26.5, 17.5
+    b.label('lo', center-radius/2, 3.4, '< '+fmt(limits[0]), 'center', True, 7.5)
+    b.label('hi', center+radius/2, 3.4, '> '+fmt(limits[1]), 'center', True, 7.5)
+    b.label('n', 65, 3.4, 'Within / n', 'right', True, 7.5)
+    b.line('zero', [(center, top), (center, bottom)], .5, tint(b.spec, '#000000', 40))
+    b.line('axis', [(center-radius, bottom), (center+radius, bottom)], .55)
+    for k in range(-2, 3):
+        u = center + radius*k/2
+        b.line(f'tick{k}', [(u, bottom), (u, bottom+1.2)], .5)
+        b.label(f'v{k}', u, bottom+3.8, abs(k)*50, 'center', size=7.2)
+    b.label('tail', center, bottom+9.2, 'Observed outside limits (%)', 'center', True, 7.7)
+    return center, radius
+
+
+def tail_bars(b, key, mid, scale, row):
+    center, radius = scale
+    n, tails = row['n'], row['outside']
+    for j, num in enumerate(tails):
+        if not num:
+            continue
+        sign = 1 if j else -1
+        width = sign*radius*num/n
+        b.box(key+'tail'+str(j), center, mid-1.45, width, 2.9, row['color'],
+              edge=tint(b.spec, '#000000', 60), lw=.42)
+        b.label(key+'count'+str(j), center+width+sign*1.05, mid, f'{100*num/n:.1f}',
+                'left' if j else 'right', size=7.35)
+    if not sum(tails):
+        b.dot(key+'none', center, mid, '#FFFFFF', 1.5, .62)
+    b.label(key+'n', 65, mid, f'{n-sum(tails)}/{n}', 'right', size=7.5)
+
+
+def density(a, key, points, base, color):
+    """Keep the smooth estimate visually separate from the raw data below it."""
+    left, right = points[0][0], points[-1][0]
+    a.path(key+'shape', [(left, base), *points, (right, base)], color, edge='none')
+    a.line(key+'base', [(left, base), (right, base)], .4, tint(a.spec, '#000000', 25))
+    # Keep the baseline light where the estimate falls below a hairline.
+    active = [i for i, (_, y) in enumerate(points) if base-y > .06]
+    if active:
+        lo, hi = max(0, active[0]-1), min(len(points)-1, active[-1]+1)
+        a.line(key+'profile', points[lo:hi+1], .56, tint(a.spec, '#000000', 80))
+
+
+def histogram(a, key, x, base, edges, row, info):
+    main = info['edition'] == 'main'
+    peak, counts = info['peak_count'], row['counts']
+    show_values = not main and len(counts) <= 22 and peak < 100
+    left, right = x(edges[0]), x(edges[-1])
+    for j, v in enumerate(counts):
+        if not v:
+            continue
+        u, w = x(edges[j]), x(edges[j+1])-x(edges[j])
+        h = 11.5*v/peak
+        if main:
+            a.box(key+'bin'+str(j), u, base, w, -h, row['color'], edge='none')
+            a.line(key+f'top{j}', [(u, base-h), (u+w, base-h)], .46, tint(a.spec, '#000000', 60))
+            if j and counts[j-1]:
+                # Keep adjacent dark bins distinct without altering their shared boundary.
+                y = base-11.5*min(v, counts[j-1])/peak
+                a.line(key+f'split{j}', [(u, base), (u, y)], .53, '#FFFFFF')
+        else:
+            a.box(key+'bin'+str(j), u, base, w, -h, row['color'], lw=.45)
+            if show_values:
+                a.label(key+'freq'+str(j), u+w/2, base-h-1.85, v, 'center', size=7.)
+    if main:
+        a.line(key+'base', [(left, base), (right, base)], .5, tint(a.spec, '#000000', 60))
+        a.line(key+'height', [(left, base-11.5), (left, base)], .5)
+        for j, v in enumerate(info['count_ticks']):
+            y = base-11.5*v/peak
+            a.line(key+f'tick{j}', [(left-1, y), (left, y)], .5)
+            a.label(key+f'count{j}', left-1.7, y, v, 'right', size=7.1)
+    else:
+        a.line(key+'base', [(left, base), (right, base)], .54)
+        if not show_values:
+            a.line(key+'height', [(left, base), (left, base-11.5), (left-1, base-11.5)], .52)
+            a.label(key+'max', left-2, base-11.5, peak, 'right', size=7.)
+
+
+def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcelain',
+           edition='detail', strict_colors=False):
+    if edition not in ('detail', 'main'):
+        raise ValueError('Use main or detail')
+    main = edition == 'main'
     if view not in ('ridge', 'rain', 'hist'):
         raise ValueError('Use ridge, rain or hist')
     if not unit.strip() or not unit.isprintable() or font_width(unit, 7.7, True) > 76:
@@ -135,29 +219,42 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
     if palette not in palettes or n > len(palettes[palette]):
         raise ValueError('Choose a palette with a distinct swatch for each group')
     card = palette
-    spec = dict(palette=card, labels=Counter(), numbers=0, numeric_values=[],
+    spec = dict(palette=card, strict_colors=strict_colors, labels=Counter(), numbers=0, numeric_values=[],
                 bindings={}, appearance={}, images=[])
     inks = [palettes[card][k] for k in np.rint(np.linspace(len(palettes[card])-1, 0, n)).astype(int)]
-    pitch = dict(ridge=15.7, rain=26.5, hist=18.5)[view]
-    top = 11.
+    pitch = (dict(ridge=10.1, rain=21., hist=16.5) if main else
+             dict(ridge=15.7, rain=26.5, hist=18.5))[view]
+    top = 8. if main else 11.
     bottom = top+n*pitch+1.
     height = bottom+13
     side = view == 'ridge'
     left, right = 26., 105. if side else 148.
+    if main:
+        left = max(21., 10+max(font_width(g, 7.6, True) for g in groups))
+        right = 105. if side else 164.
     x = lambda t: left+(right-left)*(float(t)-z0)/(z1-z0)
     a = Layer(0, spec, (0, 0, 112 if side else 180, height), 'a' if side else '')
     panels = [a]
-    info = dict(view=view, unit=unit, palette=card, range=[z0, z1], bandwidth=bw, limits=limits, groups=[])
+    info = dict(view=view, unit=unit, palette=card, edition=edition, strict_colors=strict_colors,
+                range=[z0, z1], bandwidth=bw, limits=limits, groups=[])
     if view == 'hist':
         edges = np.linspace(z0, z1, bins+1)
         counts = [np.histogram(z, bins=edges)[0] for z in samples]
         peak = max(int(v.max()) for v in counts)
         info.update(edges=edges.tolist(), peak_count=peak)
-        a.label('freq', left, 3.4, 'Frequency', bold=True, size=7.8)
+        a.label('freq', left, 3.4, 'Count per bin' if main else 'Frequency', bold=True, size=7.8)
         a.label('scale', right, 3.4, f'{bins} bins', 'right', size=7.3)
-        for k, edge in enumerate(edges[1:-1]):
-            if min(abs(x(t)-x(edge)) for t in ticks) > .55:
-                a.line(f'edge{k}', [(x(edge), bottom), (x(edge), bottom+.65)], .43)
+        if main:
+            scale = MaxNLocator(nbins=3, integer=True, steps=[1, 2, 2.5, 5, 10])
+            info['count_ticks'] = [int(v) for v in scale.tick_values(0, peak) if 0 <= v <= peak]
+            stride = next((s for s in range(1, 6) if bins % s == 0 and bins/s <= 10), None)
+            # Label regular bin boundaries only when they have exact, short tick labels.
+            if stride and all(abs(t - float(f'{t:.5g}')) <= (z1-z0)*1e-12 for t in edges[::stride]):
+                ticks = edges[::stride]
+        else:
+            for k, edge in enumerate(edges[1:-1]):
+                if min(abs(x(t)-x(edge)) for t in ticks) > .55:
+                    a.line(f'edge{k}', [(x(edge), bottom), (x(edge), bottom+.65)], .43)
     else:
         if bw < (z1-z0)/120:
             raise ValueError('Bandwidth too narrow for the displayed range')
@@ -166,8 +263,25 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
                   for z in samples]
         peak = max(float(c.max()) for c in curves)
         info['peak_density'] = peak
-        a.label('density', 7, 3.4, 'Density', bold=True, size=7.8)
-    if side:
+        if main and not side:
+            a.line('key-range', [(left, 3.4), (left+9, 3.4)], 1.65)
+            a.dot('key-mid', left+4.5, 3.4, '#FFFFFF', 1.7, .77)
+            a.label('key-label', left+11, 3.4, 'Median and IQR', size=7.5)
+        else:
+            a.label('density', 7, 3.4, 'Kernel density' if main else 'Density', bold=True, size=7.8)
+    if main and side:
+        b = Layer(1, spec, (113, 0, 67, height), 'b')
+        panels.append(b)
+        if fmt(limits[0]) == fmt(limits[1]):
+            raise ValueError('Limits must be distinct at five significant digits')
+        scale = tail_scale(b, limits, top, bottom)
+        # Panel b always states both limits. Repeat them over a only if they fit.
+        w0, w1 = (font_width(fmt(t), 7.45, False)/2 for t in limits)
+        if (x(limits[0])-w0 > 8+font_width('Kernel density', 7.8, True)
+                and x(limits[1])-w1 > x(limits[0])+w0+1 and x(limits[1])+w1 < 112):
+            for k, t in enumerate(limits):
+                a.label(f'l{k}', x(t), 3.4, fmt(t), 'center', size=7.45)
+    elif side:
         b = Layer(1, spec, (113, 0, 67, height), 'b')
         panels.append(b)
         b.label('lo', 17, 3.4, '< '+fmt(limits[0]), 'center', True, 7.4)
@@ -183,6 +297,8 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
         for k, t in enumerate(limits):
             a.label(f'l{k}', x(t), 3.4, fmt(t), 'center', size=7.25)
             a.line(f'lead{k}', [(x(t), 5.7), (x(t), 8.4)], .57)
+    elif main:
+        a.label('number', 174, 3.4, 'n', 'center', True, 7.6)
     else:
         a.label('number', 157, 3.4, 'n', 'center', True, 7.4)
         a.label('median', 171, 3.4, 'Median', 'center', True, 7.4)
@@ -193,38 +309,45 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
     for i, ((g, records), z, color) in enumerate(zip(groups.items(), samples, inks)):
         base = top+(i+1)*pitch-(14.5 if view == 'rain' else 3.75)
         mid = top+(i+.5)*pitch
+        if main:
+            base = top+(i+1)*pitch-{'ridge': 1.85, 'rain': 13.5, 'hist': 2.6}[view]
+            mid = base + {'ridge': -1.9, 'rain': 1.6, 'hist': -5.75}[view]
         key = f'g{i}-'
         q1, med, q3 = np.quantile(z, [.25, .5, .75])
         row = dict(label=g, n=len(z), color=color, quartiles=[float(q1), float(med), float(q3)])
         info['groups'].append(row)
-        a.label(key+'name', left-2.7, mid, g, 'right', True, 7.6)
-        if not side:
+        inset = 8.5 if main and view == 'hist' else 2.7
+        a.label(key+'name', left-inset, mid, g, 'right', True, 7.6)
+        if main and not side:
+            a.label(key+'n', 174, mid, len(z), 'center', size=7.5)
+        elif not side:
             a.label(key+'n', 157, mid, len(z), 'center', size=7.3)
             a.label(key+'mid', 171, mid, fmt(med), 'center', True, 7.35)
         if view == 'hist':
             row['counts'] = counts[i].tolist()
-            for j, v in enumerate(counts[i]):
-                if v:
-                    u, w = x(edges[j]), x(edges[j+1])-x(edges[j])
-                    a.box(key+'bin'+str(j), u, base, w, -11.5*int(v)/peak, color, lw=.45)
-                    if bins <= 22 and peak < 100:
-                        a.label(key+'freq'+str(j), u+w/2, base-11.5*int(v)/peak-1.85,
-                                int(v), 'center', size=7.)
-            a.line(key+'base', [(left, base), (right, base)], .54)
-            if bins > 22 or peak >= 100:
-                a.line(key+'height', [(left, base), (left, base-11.5), (left-1, base-11.5)], .52)
-                a.label(key+'max', left-2, base-11.5, peak, 'right', size=7.)
+            histogram(a, key, x, base, edges, row, info)
             continue
-        y = base-11.4*curves[i]/peak
-        a.path(key+'shape', [(left, base)]+[(x(t), v) for t, v in zip(grid, y)]+[(right, base)],
-               color, lw=.51)
+        rise = (8. if side else 7.3) if main else 11.4
+        y = base-rise*curves[i]/peak
+        points = [(x(t), v) for t, v in zip(grid, y)]
+        if main:
+            density(a, key, points, base, color if side else tint(spec, color, 60))
+        else:
+            a.path(key+'shape', [(left, base)]+points+[(right, base)], color, lw=.51)
         if side:
+            tails = [int(sum(z < limits[0])), int(sum(z > limits[1]))]
+            row['outside'] = tails
+            if main:
+                # Tails are strictly empirical. A smoothed peak can cross a cut even for 0/n.
+                for j, (v, freq) in enumerate(sorted(Counter(z).items())):
+                    a.line(key+'rug'+str(j), [(x(v), base+.12), (x(v), base+min(1.65, .97*freq))],
+                           .43, tint(spec, '#000000', 80))
+                tail_bars(b, key, mid, scale, row)
+                continue
             for j, t in enumerate(limits):
                 a.line(key+'cut'+str(j), [(x(t), base-11.6), (x(t), base)], .51)
             for j, (v, freq) in enumerate(sorted(Counter(z).items())):
                 a.line(key+'rug'+str(j), [(x(v), base+.15), (x(v), base+min(2.8, .86*freq))], .38)
-            tails = [int(sum(z < limits[0])), int(sum(z > limits[1]))]
-            row['outside'] = tails
             for j, (center, num) in enumerate(zip((17, 44), tails)):
                 b.box(key+'track'+str(j), center-10, mid-1.4, 20, 2.8, '#FFFFFF', lw=.38)
                 if num:
@@ -232,12 +355,19 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
                 b.label(key+'count'+str(j), center, mid-4.2, f'{100*num/len(z):.1f}', 'center', size=7.15)
             b.label(key+'n', 65.4, mid, f'{len(z)-sum(tails)}/{len(z)}', 'right', True, 7.2)
         else:
-            a.line(key+'quartiles', [(x(q1), base+1.68), (x(q3), base+1.68)], 1.2)
-            a.line(key+'median', [(x(med), base+.58), (x(med), base+2.78)], .95)
+            if main:
+                a.line(key+'quartiles', [(x(q1), mid), (x(q3), mid)], 1.65)
+                a.dot(key+'median', x(med), mid, '#FFFFFF', 1.7, .77)
+            else:
+                a.line(key+'quartiles', [(x(q1), base+1.68), (x(q3), base+1.68)], 1.2)
+                a.line(key+'median', [(x(med), base+.58), (x(med), base+2.78)], .95)
             ordered = sorted(records, key=lambda p: p[1])
             diameter, coords = swarm([x(v) for _, v in ordered], (dot_size,))
             for (j, _), (cx, offset) in zip(ordered, coords):
-                a.dot(key+'raw'+str(j), cx, base+8.74+offset, color, diameter, .38)
+                a.dot(key+'raw'+str(j), cx, base+(7.85 if main else 8.74)+offset, color, diameter, .38)
+    if main and side:
+        for j, t in enumerate(limits):
+            a.line(f'cut{j}', [(x(t), top-1.7), (x(t), bottom)], .5, tint(spec, '#000000', 40))
     axis(a, x, ticks, bottom, unit)
     return height, [p.panel() for p in panels], spec, info
 
@@ -247,7 +377,9 @@ def render(csv_path, name, **kwargs):
         raise ValueError('Invalid filename stem')
     S.defaults()
     height, panels, spec, info = layout(data(csv_path), **kwargs)
-    res = S.assemble_checked(name, 180, height, panels, rules=spec)
+    # Preserve every KDE vertex for the editable path and its coordinate checks.
+    with S.mpl.rc_context({'path.simplify': False}):
+        res = S.assemble_checked(name, 180, height, panels, rules=spec)
     root = Path('figures')/name
     report = layout_guard.check(root.with_suffix('.pdf'), root.with_suffix('.svg'), 180)
     info.update(layout=report, bindings=res['bindings_verified'], source_sha256=S.sha(csv_path),
@@ -267,5 +399,7 @@ if __name__ == '__main__':
     cli.add_argument('--limits', nargs=2, type=float)
     cli.add_argument('--bins', type=int)
     cli.add_argument('--palette', choices=palettes, default='Porcelain')
+    cli.add_argument('--edition', choices=('main', 'detail'), default='detail')
+    cli.add_argument('--strict-colors', action='store_true')
     cli.add_argument('--name', default='Distribution')
     print(render(**vars(cli.parse_args()))['bindings'], 'verified')

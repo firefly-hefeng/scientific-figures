@@ -18,7 +18,7 @@ from scipy.spatial.distance import pdist
 
 import layout_guard
 from paired_plate import Marks, BLACK, WHITE
-from palettes import palettes
+from palettes import palettes, tint
 import studio as S
 from waterfall import plain, font_width
 
@@ -132,13 +132,13 @@ def order_tree(a):
 
 
 def plan(matrix, view):
-    if view not in ('heat', 'bars', 'cluster'):
+    if view not in ('heat', 'bars', 'cluster', 'atlas'):
         raise ValueError('Unknown view')
     rows = list(range(len(matrix.values)))
     cols = list(range(len(matrix.sites)))
     row_merges, col_merges = [], []
     complete = [i for i in rows if None not in matrix.values[i]]
-    if view == 'cluster':
+    if view in ('cluster', 'atlas'):
         if len(complete) < 3:
             raise ValueError('At least three complete rows are required to cluster both axes')
         a = np.array([matrix.values[i] for i in complete], dtype=float)
@@ -187,26 +187,35 @@ def key(p, x, y, zero_dot=False):
     p.label('missing-text', x+17, y, 'Missing')
 
 
-def tiles(p, matrix, spec, x, dy, cell, names, mark_min):
+def tiles(p, matrix, spec, x, dy, cell, names, mark_min, main=False, pitch=PITCH):
+    align = 'left' if not mark_min and not p.spec.get('legacy_cluster') else 'right'
     for j, c in enumerate(spec['cols']):
         p.label(f'site{c}', x+(j+.5)*cell, dy[0]-5.6, matrix.sites[c], 'center', True, 7.7)
-    p.label('item', names, dy[0]-5.6, matrix.field, 'right', True, 7.7)
+    p.label('item', names, dy[0]-5.6, matrix.field, align, True, 7.7)
     for i, (r, y) in enumerate(zip(spec['rows'], dy)):
-        p.label(f'row{r}', names, y, matrix.labels[r], 'right', size=7.6)
+        p.label(f'row{r}', names, y, matrix.labels[r], align, bold=(matrix.labels[r] == spec.get('focus')), size=7.6)
+        if matrix.labels[r] == spec.get('focus'):
+            cx = names + font_width(matrix.labels[r], 7.6, True) + 2.2
+            p.path('selected', [(cx-1,y),(cx,y-1),(cx+1,y),(cx,y+1)], WHITE, BLACK, .81)
         for j, c in enumerate(spec['cols']):
             value = matrix.values[r][c]
             name, cx = f'r{r}-c{c}', x+(j+.5)*cell
             inside = mark_min and value == spec['stats'][i]['low']
-            p.box('tile-'+name, cx-cell/2+.19, y-PITCH/2+.18, cell-.38, PITCH-.36,
-                  level(value, matrix.step), BLACK if inside or not value else WHITE,
-                  .88 if inside else .38)
+            inset = .19 if not main or inside or not value else .055
+            edge = BLACK if inside or not value else ('none' if main else WHITE)
+            vertical = inset if main else .18
+            p.box('tile-'+name, cx-cell/2+inset, y-pitch/2+vertical, cell-2*inset, pitch-2*vertical,
+                  level(value, matrix.step), edge, .88 if inside else .38)
             if value is None:
                 p.cross('missing-'+name, cx, y)
-            else:
-                s = matrix.fmt(value)
+            elif inside or not main or value == 0:
+                s = '0' if main and not value else matrix.fmt(value)
                 if font_width(s,7.15,inside) > cell-1:
                     raise ValueError('Rescale or shorten measurements for this cell size')
                 p.label('value-'+name, cx, y, s, 'center', inside, 7.15)
+            elif value < 0:
+                # A minus is still legible when the opposite bins reproduce as equal grays.
+                p.line('minus-'+name, [(cx-.72,y),(cx+.72,y)], .58, tint(p.spec, BLACK, 80))
 
 
 def heat(matrix, spec, unit, rules):
@@ -214,14 +223,20 @@ def heat(matrix, spec, unit, rules):
     h = ys[-1]+19
     p = Canvas(0, rules, (0, 0, WIDTH, h))
     n = len(matrix.sites)
-    tiles(p, matrix, spec, 24, ys, 116/n, 21, True)
+    main = rules['edition'] == 'main'
+    tiles(p, matrix, spec, 24, ys, 116/n, 21, True, main)
     p.label('summary', 159.5, ys[0]-5.6, 'Positive / observed', 'center', True, 7.6)
     for r, y, info in zip(spec['rows'], ys, spec['stats']):
         pos, total = info['positive'], info['observed']
-        p.box(f'all-{r}', 144, y-1.25, 20, 2.5, WHITE)
+        edge = 'none' if main else BLACK
+        if not main:
+            p.box(f'all-{r}', 144, y-1.25, 20, 2.5, WHITE)
         if pos:
-            p.box(f'pos-{r}', 144, y-1.25, 20*pos/total, 2.5, INK[5])
+            p.box(f'pos-{r}', 144, y-1.25, 20*pos/total, 2.5, INK[5], edge)
         p.label(f'read-{r}', 178, y, f'{pos} / {total}', 'right', size=7.3)
+    if main:
+        p.line('minus-key', [(109,ys[-1]+14.8),(110.5,ys[-1]+14.8)], .58)
+        p.label('minus-key-text', 113, ys[-1]+14.8, 'Negative')
     scale(p, matrix, unit, 36, ys[-1]+8, 11)
     key(p, 112, ys[-1]+9.55)
     p.box('lowest', 146, ys[-1]+8, 5, 3.1, WHITE, lw=.88)
@@ -233,7 +248,11 @@ def bars(matrix, spec, unit, rules):
     ys = [17+i*PITCH for i in spec['rows']]
     h = ys[-1]+11
     p = Canvas(0, rules, (0, 0, WIDTH, h))
-    cell = 154/len(spec['cols'])
+    main = rules['edition'] == 'main'
+    # Repeating short identifiers at the far edge helps follow long rows across white gaps.
+    mirror = main and len(matrix.sites) >= 4 and len(ys) >= 10 and max(
+        font_width(s, 7.5, False) for s in matrix.labels) <= 10
+    cell = (143 if mirror else 154)/len(spec['cols'])
     side = cell/2-3.6
     limit = matrix.step*3
     p.label('unit', 1.5, 3.6, unit, bold=True, size=8)
@@ -241,6 +260,8 @@ def bars(matrix, spec, unit, rules):
     p.label('item', 20, 10, matrix.field, 'right', True, 7.7)
     for i, caption in enumerate(matrix.labels):
         p.label(f'row{i}', 20, ys[i], caption, 'right', size=7.5)
+        if mirror:
+            p.label(f'echo{i}', 169, ys[i], caption, size=7.5)
     for j, label in enumerate(matrix.sites):
         cx, bottom = 23+cell*(j+.5), ys[-1]+3.6
         p.label(f'site{j}', cx, 10, label, 'center', True, 7.7)
@@ -268,7 +289,12 @@ def bars(matrix, spec, unit, rules):
                 p.dot('zero-'+obj, cx, y, WHITE, 1.8, .55)
             else:
                 span = side*float(value/limit)
-                p.box('bar-'+obj, cx, y-1.85, span, 3.7, INK[0 if span<0 else 5], lw=.42)
+                if main:
+                    p.box('bar-'+obj, cx, y-1.48, span, 2.96, INK[0 if span<0 else 5], 'none')
+                    if abs(span) >= .45:
+                        continue
+                else:
+                    p.box('bar-'+obj, cx, y-1.85, span, 3.7, INK[0 if span<0 else 5], lw=.42)
                 # Overlay no bar text. Put the reading to the free side of the common zero.
                 sign = 1 if span > 0 else -1
                 text = ('+' if span > 0 else '') + matrix.fmt(value)
@@ -281,10 +307,15 @@ def bars(matrix, spec, unit, rules):
 
 def clustered(matrix, spec, unit, rules):
     count = len(spec['complete'])
-    ys = [34+i*PITCH+(2.4 if i>=count else 0) for i in range(len(spec['rows']))]
+    main = rules['edition'] == 'main'
+    pitch = 5.05 if main else PITCH
+    ys = [34+i*pitch+(2.4 if i>=count else 0) for i in range(len(spec['rows']))]
     h = ys[-1]+17
-    a = Canvas(0, rules, (0, 0, 126, h), 'a')
-    b = Canvas(1, rules, (128, 0, 52, h), 'b')
+    widest = max(font_width(k, 7.7, True)+(3.8 if k==spec.get('focus') else 0)
+                 for k in matrix.labels+[matrix.field])
+    split = max(117, 107+widest) if main else 128
+    a = Canvas(0, rules, (0, 0, split-1, h), 'a')
+    b = Canvas(1, rules, (split, 0, WIDTH-split, h), 'b')
     cell, x = 80/len(spec['cols']), 23
     tips = [x+(j+.5)*cell for j in range(len(spec['cols']))]
     high = max(spec['row_merges'][-1][2], spec['col_merges'][-1][2])
@@ -296,12 +327,16 @@ def clustered(matrix, spec, unit, rules):
     distance = float(f'{11/depth:.1g}')
     a.line('distance', [(2,18),(2,16.6),(2+distance*depth,16.6),(2+distance*depth,18)], .63)
     a.label('branch-length', 2+distance*depth/2, 13.6, f'{distance:g}', 'center')
-    tiles(a, matrix, spec, x, ys, cell, 125, False)
+    names = 125 if rules.get('legacy_cluster') else 104.7
+    tiles(a, matrix, spec, x, ys, cell, names, False, main, pitch)
     if len(ys) > count:
         a.label('incomplete', 18.3, (ys[count]+ys[-1])/2, 'Partial', 'right', True)
         y1, y2 = ys[count]-2, ys[-1]+2
         a.line('partial-rows', [(22,y1),(20.4,y1),(20.4,y2),(22,y2)], .55)
     scale(a, matrix, unit, 36, ys[-1]+7, 10.4)
+    if main:
+        compact_ranges(b, matrix, spec, ys, pitch)
+        return h, [a.panel(), b.panel()]
     # Signed envelopes share the same units, class boundaries and row centers.
     b.label('min', 6.4, 28.4, 'Min.', 'center', True, 7.7)
     b.label('range', 26.4, 28.4, 'Observed range', 'center', True, 7.7)
@@ -338,16 +373,134 @@ def clustered(matrix, spec, unit, rules):
     return h, [a.panel(), b.panel()]
 
 
-def render(source, name, view='heat', unit='Value', step=None):
+def compact_ranges(p, matrix, spec, ys, pitch):
+    """A single axis keeps the rows comparable. Counts use observed denominators."""
+    width = p.rect[2]
+    mid = (width-16)/2
+    key(p, 6, 11.8)
+    p.line('minus-key', [(5.25,17.2),(6.75,17.2)], .58)
+    p.label('minus-key-text', 9, 17.2, 'Negative')
+    p.label('range', mid, 28.4, 'Observed range', 'center', True, 7.7)
+    p.label('positive', width-8, 28.4, 'n(>0) / n', 'center', True, 7.7)
+    xpos = lambda v: mid + (mid-3)*float(v/(3*matrix.step))
+    for row, y, stat in zip(spec['rows'], ys, spec['stats']):
+        lo, hi = stat['low'], stat['high']
+        active = matrix.labels[row] == spec.get('focus')
+        p.label(f'pos{row}', width-8, y, f"{stat['positive']} / {stat['observed']}", 'center', active, 7.2)
+        if stat['observed'] == 1:
+            p.cross(f'unavailable{row}', mid, y)
+            continue
+        if lo != hi:
+            p.line(f'span{row}', [(xpos(lo),y),(xpos(hi),y)], .95 if active else .6)
+        p.line(f'reference{row}', [(mid,y-pitch/2),(mid,y+pitch/2)], .5, tint(p.spec, BLACK, 40))
+        for j, val in enumerate(sorted({lo, hi})):
+            if 0 < xpos(hi)-xpos(lo) < 1.9:
+                p.line(f'end{row}-{j}', [(xpos(val),y-1),(xpos(val),y+1)], .55)
+            else:
+                p.dot(f'end{row}-{j}', xpos(val), y, level(val, matrix.step), 1.8, .7 if active else .42)
+    z = ys[-1]+4.6
+    p.line('baseline', [(3,z), (2*mid-3,z)], .56)
+    widest = max(font_width(f'{matrix.step*j:f}'.replace('-', '−'), 7.05, False) for j in (-3,3))
+    for j in range(-3, 4):
+        v = xpos(matrix.step*j)
+        p.line(f'tick{j}', [(v,z), (v,z+1)], .53)
+        text = f'{matrix.step*j:f}'.replace('-', '−') if j else '0'
+        if not j or abs(j) == 3 or widest+1 < (mid-3)/3:
+            p.label(f'edge{j}', v, z+4, text, 'center')
+
+
+def atlas(matrix, spec, unit, rules):
+    """A shared row order in a–b and identical column centres in a–c."""
+    top, panels = clustered(matrix, spec, unit, rules)
+    p = Canvas(2, rules, (0, top+1, WIDTH, 51), 'c')
+    cell = 80/len(spec['cols'])
+    p.label('unit', 23, 3.8, unit, bold=True, size=7.7)
+    p.label('measure', 119, 3.8, 'Observed values', bold=True, size=7.7)
+    axis = lambda v: 24 - 16*float(v/(3*matrix.step))
+    p.line('axis', [(23,8), (23,40)], .55)
+    p.line('reference', [(23,24), (103,24)], .52, tint(rules, BLACK, 60))
+    for i in range(-3, 4):
+        y = axis(i*matrix.step)
+        p.line(f'tick{i}', [(22,y),(23,y)], .52)
+        if abs(i) in (0,3):
+            text = f'{matrix.step*i:f}'.replace('-', '−') if i else '0'
+            p.label(f'value{i}', 20.5, y, text, 'right')
+    # Fit the same point diameter in every swarm without modifying measured y.
+    for diameter in (1.65, 1.45, 1.25, 1.05):
+        gap = diameter + (.43 if 'focus' in spec else .23)
+        groups = []
+        for col in spec['cols']:
+            ordered = sorted((matrix.values[r][col], r) for r in spec['rows']
+                             if matrix.values[r][col] is not None)
+            offsets = [0.] + [sign*j*gap for j in range(1, len(ordered))
+                               for sign in (-1, 1) if j*gap <= cell/2-diameter*.65]
+            placed = []
+            for value, row in ordered:
+                y = axis(value)
+                dx = next((d for d in offsets if all((d-x)**2+(y-b)**2 >= (gap-.01)**2
+                                                      for x, b, *_ in placed)), None)
+                if dx is None:
+                    break
+                placed.append((dx, y, value, row))
+            if len(placed) < len(ordered):
+                break
+            groups.append(placed)
+        if len(groups) == len(spec['cols']):
+            break
+    else:
+        raise ValueError('Too many coincident observations for the available width. Use cluster.')
+    def diamond(key, x, y, fill):
+        d = diameter*.6
+        p.path(key, [(x-d,y),(x,y-d),(x+d,y),(x,y+d)], fill, BLACK, .81)
+    if 'focus' in spec:
+        diamond('focus', 76, 3.8, WHITE)
+        p.label('focus-name', 78.5, 3.8, spec['focus'], bold=True, size=7.6)
+    spec['columns'] = []
+    p.label('missing-head', 113, 13, 'Site', bold=True)
+    p.label('n', 143, 13, 'n', 'right', True)
+    p.label('median', 175, 13, 'Median', 'right', True)
+    digits = max(matrix.decimals, max(-((v[(len(v)-1)//2][2]+v[len(v)//2][2])/2).as_tuple().exponent
+                                      for v in groups))
+    for j, (col, points) in enumerate(zip(spec['cols'], groups)):
+        x = 23+(j+.5)*cell
+        for dx, y, value, row in points:
+            selected = matrix.labels[row] == spec.get('focus')
+            args = (f'obs-r{row}-c{col}', x+dx, y, level(value, matrix.step))
+            if selected:
+                diamond(*args)
+            else:
+                p.dot(*args, diameter, .45)
+        n = len(points)
+        median = (points[(n-1)//2][2]+points[n//2][2])/2
+        spec['columns'].append(dict(site=matrix.sites[col], observed=n, median=median))
+        p.label(f'col{col}', x, 46, matrix.sites[col], 'center', True, 7.5)
+        y = 19+j*5.15
+        if font_width(matrix.sites[col], 7.05, False) > 23:
+            raise ValueError('Shorten the site identifier for the atlas legend')
+        p.label(f'site{col}', 113, y, matrix.sites[col])
+        p.label(f'count{col}', 143, y, n, 'right')
+        p.label(f'median{col}', 175, y, f'{median:.{digits}f}'.replace('-', '−'), 'right')
+    return top+52, panels+[p.panel()]
+
+
+def render(source, name, view='heat', unit='Value', step=None, edition=None, strict_colors=False, focus=None):
+    if edition not in (None, 'main', 'detail'):
+        raise ValueError('Choose main or detail')
     if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,39}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Use a short filename stem')
     matrix = read_matrix(source, unit, step)
     spec = plan(matrix, view)
-    if view == 'cluster' and (not spec['row_merges'][-1][2] or not spec['col_merges'][-1][2]):
+    if focus is not None:
+        if view != 'atlas' or focus not in matrix.labels:
+            raise ValueError('Use --focus with a measured row identifier in atlas')
+        spec['focus'] = focus
+    if view in ('cluster', 'atlas') and (not spec['row_merges'][-1][2] or not spec['col_merges'][-1][2]):
         raise ValueError('All profiles on one axis coincide. Use heat or bars instead.')
-    rules = dict(palette='Porcelain', labels=Counter('ab' if view=='cluster' else ''),
+    letters = {'cluster': 'ab', 'atlas': 'abc'}.get(view, '')
+    rules = dict(palette='Porcelain', labels=Counter(letters), edition=edition or 'detail',
+                 legacy_cluster=edition is None and view == 'cluster', strict_colors=strict_colors,
                  numbers=0, numeric_values=[], bindings={}, appearance={}, images=[])
-    h, panels = {'heat':heat, 'bars':bars, 'cluster':clustered}[view](matrix, spec, unit, rules)
+    h, panels = {'heat':heat, 'bars':bars, 'cluster':clustered, 'atlas':atlas}[view](matrix, spec, unit, rules)
     book = Path('lab-notebook')
     book.mkdir(exist_ok=True)
     record = dict(**spec, source_sha256=S.sha(source), script_sha256=S.sha(__file__),
@@ -365,13 +518,17 @@ def render(source, name, view='heat', unit='Value', step=None):
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('csv', type=Path)
-    cli.add_argument('--view', choices=['heat', 'bars', 'cluster'], default='heat')
+    cli.add_argument('--view', choices=['heat', 'bars', 'cluster', 'atlas'], default='heat')
     cli.add_argument('--unit', default='Value')
     cli.add_argument('--step', help='Positive bin width, also sets symmetric range to ±3 steps')
     cli.add_argument('--name', default='Profile')
+    cli.add_argument('--edition', choices=['main', 'detail'],
+                     help='Use main for structure or detail for values. Omit for legacy output')
+    cli.add_argument('--strict-colors', action='store_true')
+    cli.add_argument('--focus', help='Trace one named atlas row into the site swarms')
     args = cli.parse_args()
     try:
-        result = render(args.csv, args.name, args.view, args.unit, args.step)
+        result = render(args.csv, args.name, args.view, args.unit, args.step, args.edition, args.strict_colors, args.focus)
     except (OSError, ValueError, csv.Error) as exc:
         cli.error(str(exc))
     print(args.name, 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])

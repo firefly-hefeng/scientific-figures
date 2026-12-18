@@ -34,6 +34,24 @@ RULES = {
 
 
 class CheckPlate(unittest.TestCase):
+    def test_registered_solids_and_inherited_edges(self):
+        # 40% Estuary #257D8B on paper, with no border.
+        source = SVG.replace(b'#68BED9', b'#A8CBD1')
+        rules = dict(RULES, tints={'#A8CBD1': ['#257D8B', 40]},
+                     appearance={'bar': {'stroke': 'none', 'fill': '#A8CBD1'}})
+        self.assertTrue(check(source, rules)['ok'])
+        self.assertFalse(check(source, RULES)['ok'])
+        for attr in (b'stroke="#000000"', b'style="stroke: #257D8B"'):
+            altered = source.replace(b'<g transform=', b'<g '+attr+b' transform=', 1)
+            self.assertFalse(check(altered, rules)['ok'])
+            explicit = altered.replace(b'id="bar"', b'id="bar" stroke="none"')
+            self.assertTrue(check(explicit, rules)['ok'])
+        for recipe in (['#257D8B', 25], ['#A8CBD1', 40], ['#257D8B', 40.0], ['#DCA7EB', 40]):
+            with self.assertRaises(ValueError):
+                check(source, dict(rules, tints={'#A8CBD1':recipe}))
+        with self.assertRaises(ValueError):
+            check(source, dict(rules, strict_colors=True))
+
     def test_ordered_marker_instances(self):
         group = b"""<g id="scatter" transform="translate(3 4)">
         <defs><path id="dot" d="M 0 1 L 1 1"/></defs>

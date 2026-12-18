@@ -192,6 +192,80 @@ class BarTests(unittest.TestCase):
         data, _, _ = bars.read_bars(zero)
         self.assertGreater(bars.scale(data)[-1], 0)
 
+    def test_main_sorption_tints_geometry_and_variable_n(self):
+        path = INPUTS/'sorption.csv'
+        subprocess.run([sys.executable, '-B', str(SCRIPTS/'bars.py'), str(path), '--error', 'sd',
+                        '--edition', 'main', '--width', '180', '--name', 'Sorb',
+                        '--palette', 'Estuary', '--unit', 'Sorption (mg/g)'], check=True)
+        info = self.audit('Sorb')
+        rules = json.loads(Path('lab-notebook/rules/Sorb.json').read_text('utf8'))
+        self.assertEqual(info['tints'], {'#A8CBD1': ['#257D8B', 40], '#F8D1BD': ['#ED8D5A', 40]})
+        self.assertEqual(info['tints'], rules['tints'])
+        self.assertEqual([r['n'] for r in info['rows']], [5, 4, 6, 5, 4, 6, 5, 5])
+        self.assertEqual(len({r['point_radius_mm'] for r in info['rows']}), 1)
+        for r in info['rows']:
+            tag = 'item0_item0_'+r['key']
+            self.assertEqual(rules['appearance'][tag]['stroke'], 'none')
+            self.assertEqual(rules['appearance'][tag+'-rep-0']['fill'], r['point_fill'])
+            self.assertEqual(rules['bindings']['item0_item1_'+r['key']+'-n']['text'], f"n={r['n']}")
+            self.assertLess(r['width_mm'], 13)
+            self.assertEqual(info['tints'][r['fill']][0], r['point_fill'])
+            for i, p in enumerate(r['points']):
+                self.assertAlmostEqual(p['y_mm'], r['zero_mm']+(r['end_mm']-r['zero_mm'])*p['value']/r['value'])
+                for q in r['points'][:i]:
+                    d = math.hypot(p['x_mm']-q['x_mm'], p['y_mm']-q['y_mm'])
+                    self.assertGreaterEqual(d-2*r['point_radius_mm'], .599)
+        rules['tints']['#A8CBD1'][1] = 25
+        with self.assertRaisesRegex(ValueError, 'tint'):
+            style_guard.check('figures/Sorb.svg', rules)
+
+    def test_main_strict_colors_and_fixed_series_sizes(self):
+        bars.render(INPUTS/'uptake.csv', 'Strict', 'Uptake (mg/g)', error='sd', palette='Estuary',
+                    width=180, edition='main', strict_colors=True)
+        info = self.audit('Strict')
+        rules = json.loads(Path('lab-notebook/rules/Strict.json').read_text('utf8'))
+        self.assertTrue(rules['strict_colors'])
+        self.assertFalse(info['tints'])
+        self.assertEqual({r['fill'] for r in info['rows']}, {'#257D8B', '#ED8D5A'})
+        self.assertIn('Standard (n = 5)', rules['labels'])
+        self.assertIn('Modified (n = 4)', rules['labels'])
+        self.assertFalse(any(k.endswith('-n') for k in rules['bindings']))
+        self.assertTrue(all(r['point_fill'] == r['fill'] for r in info['rows']))
+
+    def test_main_blocks_and_detail_share_data(self):
+        bars.S.defaults()
+        versions = {}
+        for edition in ('main', 'detail'):
+            rows, series, blocks = bars.read_bars(INPUTS/'bars_grouped.csv')
+            art, _, _, ticks, _ = bars.plan(rows, series, blocks, 'Yield (%)', 'Canopy', 180,
+                                            False, None, None, edition=edition)
+            versions[edition] = rows, ticks
+            marks = art.rules['bindings']
+            self.assertEqual(sum(k.endswith('-number') for k in marks), 27 if edition=='detail' else 0)
+            if edition == 'main':
+                for j in range(3):
+                    a, b = marks[f'item0_item0_block-{j}']['points']
+                    self.assertAlmostEqual(a[0], marks[f'item0_item0_bar-{j*3}-0']['points'][0][0])
+                    self.assertAlmostEqual(b[0], marks[f'item0_item0_bar-{j*3+2}-2']['points'][1][0])
+        main, ticks = versions['main']
+        detail, other = versions['detail']
+        self.assertEqual(ticks, other)
+        self.assertEqual([r['value'] for r in main], [r['value'] for r in detail])
+        self.assertLess(main[0]['width_mm'], detail[0]['width_mm'])
+
+    def test_main_long_labels_signed_zero_and_invalid_edition(self):
+        path = self.sample('category,value\nExtended wash and drying time,3\nStorage,0\nDelay,-2')
+        bars.render(path, 'Labels', 'Change (pp)', width=89, horizontal=True, edition='main')
+        self.audit('Labels')
+        marks = json.loads(Path('lab-notebook/rules/Labels.json').read_text('utf8'))['bindings']
+        name = ' '.join(marks['item0_item1_cat-0'+s]['text'] for s in ('', '-continued'))
+        self.assertEqual(name, 'Extended wash and drying time')
+        self.assertEqual([marks[f'item0_item1_bar-{i}-0-number']['text'] for i in range(3)],
+                         ['+3', '0', '−2'])
+        self.assertNotIn('item0_item0_bar-1-0', marks)
+        with self.assertRaises(ValueError):
+            bars.render(path, 'Bad', 'Change', edition='other')
+
     def test_invalid_inputs(self):
         for raw in ('category,value\nA,2\nA,3', 'category,value\nA,NaN', 'category,value\nA,',
                     'category,value\n,0', 'category,value\nA,1e-500', 'category,value\nA,inf',

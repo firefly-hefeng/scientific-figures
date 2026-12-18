@@ -11,7 +11,7 @@
 
 ## 复现和转用
 
-下列五份 CSV 均为制图教学模拟，分别用于[单柱](inputs/bars.csv)、[多层分组](inputs/bars_grouped.csv)、[独立重复](inputs/bars_replicates.csv)、[有向横柱](inputs/bars_signed.csv)和[各组样本量不同的均值读数](inputs/uptake.csv)。从新的输出目录执行，替换技能路径。同名输出会覆盖。环境依赖见[复现说明](production.md)。
+下列 CSV 均为制图教学模拟，分别用于[单柱](inputs/bars.csv)、[多层分组](inputs/bars_grouped.csv)、[独立重复](inputs/bars_replicates.csv)、[有向横柱](inputs/bars_signed.csv)、[系列样本量固定](inputs/uptake.csv)和[样本量与方差都变化的吸附量](inputs/sorption.csv)。从新的输出目录执行，替换技能路径。同名输出会覆盖。环境依赖见[复现说明](production.md)。
 
 ```sh
 python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars.csv --name C01 --unit "Fragments (n)"
@@ -20,6 +20,25 @@ python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_repl
 python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_signed.csv --name C04 --unit "Change (pp)" --horizontal
 python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/uptake.csv --name C14 --unit "Uptake (mg/g)" --error sd --estimate-digits 1 --width 180 --palette Estuary
 ```
+
+## 主图与详图
+
+同一份输入可分别在两个输出目录试排。默认 `--edition detail` 保留带描边的柱、逐项汇总读数和空心观测点。主图用 `--edition main`，优先让读者看到组间比较、观测分布和误差范围。两版都从零起柱，使用同一组原始值、顺序、刻度和区间定义。
+
+```sh
+python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/sorption.csv --name D01 --unit "Sorption (mg/g)" --error sd --width 180 --palette Estuary --edition main
+python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_grouped.csv --name D02 --unit "Yield (%)" --width 180 --palette Canopy --edition main
+python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_signed.csv --name D03 --unit "Change (pp)" --horizontal --width 89 --palette Garnet --edition main
+```
+
+- **独立重复**。主图用较窄的浅色柱、原色实心点和细端帽。图例把点与柱放在同一色块中。若各系列内每柱样本量固定，系列名旁各写一次 n。只要有系列的样本量随类别改变，就在每柱下标明。D01 的 40 个模拟单位分布在 8 柱中，每柱 4–6 个。复现逐柱数值详图时，将 `main` 改为 `detail` 并加 `--estimate-digits 1`。
+- **分层比较**。主图缩小同组柱的间距，区段间留白，括线端点对齐首末柱。纵柱保留显式零标记，省略其余汇总端值。需要逐项查数时用详图。已有观测和误差资料始终保留。
+- **有方向的变化**。主图用瘦横柱和带符号的端值，在数轴下标短单位。单系列有正负值时使用对称刻度。过长的类别可按词分成两行，不能完整排下时需扩宽、缩短标签或拆面。
+- **色卡与实物尺寸**。主图的每个柱色均来自单张色卡。白底上按 40% 原色绘制重复点模式的柱，Pollen 用 60%，汇总柱用 80%。导出的颜色完全不透明，换算依据保存在规则文件的 `tints`。指定 `--edition main --strict-colors` 即保留主图布局，仅用色卡原色及黑白。详图默认用原色。
+
+逐点避让先沿数值从小到大试排，遇阻时反向再排。需要时整图与图例的半径一起从 0.72 mm 减至 0.62 或 0.56 mm。仍然过密会停止出图，保留原表并考虑展开为[分布图](distribution.md)。无随机抖动，观测的数值坐标不变。
+
+## 准备输入
 
 **最短调用**　准备两列 UTF-8 CSV，在工作目录执行 `python /path/to/skill/scripts/bars.py data.csv --unit "Count"`。输出名默认为 `bars`。
 
@@ -40,9 +59,9 @@ C,23
 | `replicate` | 每个独立单位一行，ID 全表唯一。务必核对独立性，不能将技术重复改名充数。带此列时显式指定 `--error sd`、`--error sem` 或 `--error none` |
 | `lower,upper` | 已有汇总不确定性时一并提供，要求下界 ≤ 数值 ≤ 上界，单位与数值相同。加 `--interval "95% CI"` 等真实定义。采用实际端点，可非对称。与 `replicate` 互斥 |
 
-**统计约定**　重复值模式用算术均值，每柱对应一个独立样本组。SD 以 n−1 为分母求样本方差再开方。SEM 为 SD 除以 √n。二者均要求各柱至少两个独立单位。相同 n 只在单位旁标一次，不同 n 在每柱下标明。只有汇总值时不推算原始点或误差。汇总柱端数值用最多五位有效数字，原始 CSV 和审计表可查完整值。精确零没有面积，小于 0.55 mm 的非零柱单独提示复查，绝不延长。
+**统计约定**　重复值模式用算术均值，每柱对应一个独立样本组。SD 以 n−1 为分母求样本方差再开方。SEM 为 SD 除以 √n。二者均要求各柱至少两个独立单位。详图中全图共用的 n 在单位旁标一次，不同 n 在每柱下标明。只有汇总值时不推算原始点或误差。汇总柱端数值用最多五位有效数字，原始 CSV 和审计表可查完整值。精确零没有面积，小于 0.55 mm 的非零柱单独提示复查，绝不延长。
 
-**在重复点旁标注均值和误差**　当读者需要直接引用各柱读数时，指定 `--estimate-digits 1`。图例增加空心圆 Sample，均值与误差统一保留一位小数。仅适用于有 `replicate` 的竖柱，须同时指定 `--error sd` 或 `--error sem`。C14 中的 Quartz 标准组有五个独立观测，读数为 44.0 ± 3.2 mg/g，改性组有四个，读数为 54.0 ± 3.7 mg/g。读数和误差线均使用样本标准差。若要表达均值的标准误，改用 `--error sem`。
+**在重复点旁标注均值和误差**　当读者需要直接引用各柱读数时，指定 `--estimate-digits 1`。详图图例增加空心圆 Sample，均值与误差统一保留一位小数。仅适用于有 `replicate` 的竖柱，须同时指定 `--error sd` 或 `--error sem`。C14 中的 Quartz 标准组有五个独立观测，读数为 44.0 ± 3.2 mg/g，改性组有四个，读数为 54.0 ± 3.7 mg/g。读数和误差线均使用样本标准差。若要表达均值的标准误，改用 `--error sem`。
 
 可选精度为 0–4 位小数。省略 `--estimate-digits` 即保留原先的逐点图。标注放在观测和误差线最外端的上方，负均值向下标。脚本会检查组距和文字宽度。空间不足时可将宽度改为 180 mm 或拆分图面。若非零均值或误差经舍入会显示为零，须增加小数位或先统一换算单位。零均值不画柱面积，零误差不画虚构的端帽，保留全部原始观测。审计表逐柱记录 `n`、未舍入的 `error_radius`、读数 `estimate` 及其定位依据 `estimate_limit` 和 `estimate_y_mm`。
 

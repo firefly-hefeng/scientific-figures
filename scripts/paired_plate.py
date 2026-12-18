@@ -64,7 +64,9 @@ class Marks:
         pts = [(float(x),float(y)) for x,y in points]
         gid = self.uid+'0_'+key
         self.spec['bindings'][gid] = dict(points=list(map(self.xy,pts)))
-        self.spec['appearance'][gid] = {'fill':fill, 'stroke':edge, 'stroke-width':lw}
+        self.spec['appearance'][gid] = {'fill':fill, 'stroke':edge}
+        if edge != 'none':
+            self.spec['appearance'][gid]['stroke-width'] = lw
         def draw(ax):
             p = S.Path2(pts+[pts[0]],[S.Path2.MOVETO]+[S.Path2.LINETO]*(len(pts)-1)+[S.Path2.CLOSEPOLY])
             p.should_simplify = False

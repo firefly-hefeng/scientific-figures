@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from palettes import palettes
+from palettes import palettes, verified_tints
 
 NUMBER = re.compile(r'[+−-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+−-]?\d+)?')
 ALLOWED_TAGS = set((
@@ -240,6 +240,14 @@ def _check_appearance(root, rules, errors):
                 if prop not in ('fill', 'stroke', 'stroke-width', 'stroke-dasharray',
                                 'font-size', 'font-weight'):
                     raise ValueError('unsupported appearance property')
+                # SVG defaults to no stroke. An inherited outline still needs an explicit override.
+                if prop == 'stroke' and desired == 'none':
+                    ancestor = m
+                    while ancestor is not None and 'stroke' not in ancestor.attrib and not re.search(
+                            r'(?:^|;)\s*stroke\s*:', ancestor.get('style', ''), re.I):
+                        ancestor = parents.get(ancestor)
+                    if ancestor is None:
+                        continue
                 actual = _declared(m, prop)
                 if prop in ('fill', 'stroke'):
                     matches = (isinstance(desired, str) and
@@ -279,6 +287,7 @@ def check(svg, spec, partial=False):
     if not isinstance(spec, dict) or spec.get('palette') not in palettes:
         raise ValueError('Unknown palette')
     ink = {v.upper() for v in palettes[spec['palette']]} | set(NEUTRALS.values())
+    ink.update(verified_tints(spec))
     if not isinstance(spec['labels'], dict):
         raise ValueError('Expected label counts')
     counts = Counter(spec['labels'])

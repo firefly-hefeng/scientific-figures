@@ -1,0 +1,41 @@
+category,series,replicate,value
+Silica gel,Untreated,S01,31.2
+Silica gel,Untreated,S02,28.9
+Silica gel,Untreated,S03,35.7
+Silica gel,Untreated,S04,30.5
+Silica gel,Untreated,S05,32.4
+Silica gel,Rinsed,S06,41.6
+Silica gel,Rinsed,S07,52.1
+Silica gel,Rinsed,S08,38.4
+Silica gel,Rinsed,S09,46.8
+Alumina,Untreated,S10,66.7
+Alumina,Untreated,S11,54.1
+Alumina,Untreated,S12,59.6
+Alumina,Untreated,S13,65.3
+Alumina,Untreated,S14,70.2
+Alumina,Untreated,S15,62.8
+Alumina,Rinsed,S16,58.3
+Alumina,Rinsed,S17,54.9
+Alumina,Rinsed,S18,49.6
+Alumina,Rinsed,S19,53.7
+Alumina,Rinsed,S20,52.5
+Zeolite 4A,Untreated,S21,42.8
+Zeolite 4A,Untreated,S22,38.3
+Zeolite 4A,Untreated,S23,50.6
+Zeolite 4A,Untreated,S24,34.1
+Zeolite 4A,Rinsed,S25,64.5
+Zeolite 4A,Rinsed,S26,65.2
+Zeolite 4A,Rinsed,S27,59.1
+Zeolite 4A,Rinsed,S28,67.9
+Zeolite 4A,Rinsed,S29,75.8
+Zeolite 4A,Rinsed,S30,63.7
+Activated carbon,Untreated,S31,83.9
+Activated carbon,Untreated,S32,74.6
+Activated carbon,Untreated,S33,80.2
+Activated carbon,Untreated,S34,87.1
+Activated carbon,Untreated,S35,78.3
+Activated carbon,Rinsed,S36,89.1
+Activated carbon,Rinsed,S37,86.7
+Activated carbon,Rinsed,S38,84.2
+Activated carbon,Rinsed,S39,87.8
+Activated carbon,Rinsed,S40,85.9

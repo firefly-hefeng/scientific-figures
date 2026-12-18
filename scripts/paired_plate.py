@@ -46,7 +46,7 @@ class Marks:
         x,y,*_ = PLOTS[self.i]
         return [float((x+pt[0])*S.mm),float((y+pt[1])*S.mm)]
 
-    def label(self, key, x,y, value, align='left', bold=False, size=7.05):
+    def label(self, key, x,y, value, align='left', bold=False, size=S.READOUT):
         value = str(value)
         if NUMBER.fullmatch(value):
             self.spec['numbers'] += 1
@@ -105,34 +105,35 @@ class Marks:
 def waterfall(a, rows):
     # Cut points label shared bin edges. The hollow point singles out exact zero.
     axis = lambda v: 27.6-.448*float(v)
-    a.label('measure',11,3.4,'Change in RMSE (%)',bold=True,size=7.8)
+    a.label('measure',11,3.4,'Change in RMSE (%)',bold=True,size=S.HEADING)
     a.line('ordinate',[(11,axis(40)),(11,axis(-60))],.55)
     a.line('zero',[(11,axis(0)),(107,axis(0))],.55)
     for j in range(-60,41,20):
         a.line(f'tick{j}',[(9.9,axis(j)),(11,axis(j))])
         a.label(f'ticktext{j}',8.7,axis(j),fmt(j),'right')
+    id_row = axis(-60) + 4.6
     for j,(uid,_,_,pct) in enumerate(rows):
         x=13+4*j
         if pct:
             a.box('bar-'+uid,x-1.67,axis(0),3.34,axis(pct)-axis(0),tone(pct))
         else:
             a.dot('unchanged-'+uid,x,axis(0),WHITE,1.53)
-        a.label('id-'+uid,x,58,uid,'center',size=6.75)
-    a.label('ids',8.9,58,'ID','right',True)
+        a.label('id-'+uid,x,id_row,uid,'center',size=S.READOUT)
+    a.label('ids',8.9,id_row,'ID','right',True)
     a.label('n',107,3.4,f'n = {len(rows)}','right',True)
     for j,col in enumerate(COLORS):
         a.box(f'swatch-{j}',62+7*j,10,7,3.1,col,lw=.33)
     for j,t in enumerate(CUTS):
-        a.label(f'edge-{j}',69+7*j,16,fmt(t),'center',size=6.8)
+        a.label(f'edge-{j}',69+7*j,16,fmt(t),'center',size=S.READOUT)
 
     a.dot('zero-key',63,20.5,WHITE,1.53)
-    a.label('zero-title',65.6,20.5,'Unchanged',size=6.9)
+    a.label('zero-title',65.6,20.5,'Unchanged',size=S.READOUT)
     # The free region below the positive bars accommodates a signed count key.
     for j,(s,sign) in enumerate([('Increase',1),('Decrease',-1)]):
         vals=[v for *_,v in rows if v*sign>0]
         y=41+j*5.
-        a.label(f'sign{j}',16,y,s,size=7.15)
-        a.label(f'count{j}',35,y,len(vals),'right',True,size=7.45)
+        a.label(f'sign{j}',16,y,s,size=S.READOUT)
+        a.label(f'count{j}',35,y,len(vals),'right',True,size=S.LABEL)
         seq=sorted(vals)
         for k,v in enumerate(seq):
             a.box(f'count-mark{j}-{k}',37+1.47*k,y-1,1.18,2,tone(v),lw=.23)
@@ -142,7 +143,7 @@ def ranks(b, rows):
     # Enumerate both orders explicitly. Cubic interpolation has horizontal end tangents.
     ordered=[sorted(rows,key=lambda r:(-r[k], r[0])) for k in (1,2)]
     pos=[{r[0]:14.4+j*5.21 for j,r in enumerate(s)} for s in ordered]
-    b.label('title',35,3.35,'RMSE (mV)','center',True,7.8)
+    b.label('title',35,3.35,'RMSE (mV)','center',True,S.HEADING)
     for key,x,title in [('codeL',4,'ID'),('t0',15,'Before'),('t1',55,'After'),('codeR',66,'ID')]:
         b.label(key,x,8.2,title,'center',True)
     b.line('divider',[(.9,10.9),(69.1,10.9)],.49)
@@ -154,16 +155,16 @@ def ranks(b, rows):
         b.path('band-'+uid,pts,tone(delta),WHITE if delta else BLACK,.38)
     for uid,x,y,delta in rows:
         left,right=[p[uid] for p in pos]
-        b.label('l-'+uid,4,left,uid,'center',size=6.95)
-        b.label('r-'+uid,66,right,uid,'center',size=6.95)
+        b.label('l-'+uid,4,left,uid,'center',size=S.READOUT)
+        b.label('r-'+uid,66,right,uid,'center',size=S.READOUT)
         for j,(value,cy,cx,ex) in enumerate(((x,left,14.4,22),(y,right,55.6,48))):
-            b.label(f'rmse{j}-'+uid,cx,cy,f'{float(value):.3f}','center',size=6.95)
+            b.label(f'rmse{j}-'+uid,cx,cy,f'{float(value):.3f}','center',size=S.READOUT)
             b.dot(f'anchor{j}-'+uid,ex,cy,tone(delta),1.93)
     return [[r[0] for r in s] for s in ordered]
 
 
 def scatter(c, rows):
-    c.label('after',8.7,2.95,'After (mV)',bold=True,size=7.35)
+    c.label('after',8.7,2.95,'After (mV)',bold=True,size=S.READOUT)
     space=46.125/4
     x=lambda v:9.5+space*(float(v)-.5)
     y=lambda v:61.5-space*(float(v)-.5)
@@ -173,7 +174,7 @@ def scatter(c, rows):
         c.label(f'y{j}',6.7,y(j),j,'right')
         c.line(f'xt{j}',[(x(j),61.5),(x(j),62.4)])
         c.line(f'yt{j}',[(8.6,y(j)),(9.5,y(j))])
-    c.label('before',32.6,70,'Before (mV)','center',True,7.4)
+    c.label('before',32.6,70,'Before (mV)','center',True,S.LABEL)
     for i in range(20):
         v=.5+i*4/20
         c.line(f'identity-{i}',[(x(v),y(v)),(x(v+.12),y(v+.12))],.42)
@@ -213,7 +214,7 @@ def differences(d, rows):
     bw=.24
     curve=np.exp(-.5*((grid[None,:]-delta[:,None])/bw)**2).mean(axis=0)
     sy=lambda v:36.3-v*12.6
-    d.label('variable',10,2.95,'After − before (mV)',bold=True,size=7.35)
+    d.label('variable',10,2.95,'After − before (mV)',bold=True,size=S.READOUT)
     d.line('axis',[(9.1,sy(-2)),(9.1,sy(2))],.55)
     for t in [-2,-1,0,1,2]:
         d.line(f'tick-{t}',[(8.1,sy(t)),(9.1,sy(t))])

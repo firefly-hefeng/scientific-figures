@@ -72,7 +72,7 @@ def read_csv(source):
 
 
 def check_fit(data):
-    prop = st.mpl.font_manager.FontProperties(size=7.5)
+    prop = st.mpl.font_manager.FontProperties(size=st.LABEL)
     metric = TextToPath()
     font = st.mpl.ft2font.FT2Font(st.mpl.font_manager.findfont(prop))
     for s in data.labels:
@@ -138,7 +138,7 @@ class Plan:
             self.rules["numeric_values"].append(s)
         else:
             self.rules["labels"][s] += 1
-        size = 7.8 if bold else 7.5
+        size = st.HEADING if bold else st.LABEL
         baseline = y + .35 * size / st.mm
         name = "item0_item1_" + key
         self.rules["bindings"][name] = dict(text=s, at=[x * st.mm, baseline * st.mm])
@@ -199,8 +199,8 @@ def make_plan(data, palette):
         p.bar("Set totals", f"single-{i}", 23, y-1.7, unit*one, 3.4, single)
         p.bar("Set totals", f"shared-{i}", 23+unit*one, y-1.7, unit*many, 3.4, shared)
 
-    p.text("exact", 64, 3.6, "Exact intersection (n)", bold=True)
-    p.text("union", 101, 3.6, f"Union = {total}")
+    p.text("exact", 61, 3.6, "Exact intersection (n)", bold=True)
+    p.text("union", 102, 3.6, f"Union = {total}")
     for j, (label, color) in enumerate([("One set", single), ("Multiple sets", shared)]):
         x = 130 + 21*j
         p.bar("Key", f"key-{j}", x, 2.2, 4.3, 2.8, color)

@@ -5,10 +5,10 @@ import pymupdf
 from lxml import etree as ET
 
 def style():
-    mpl.rcParams.update({'font.family':['Arial' if any(f.name=='Arial' for f in mpl.font_manager.fontManager.ttflist) else 'DejaVu Sans'],'font.size':7.5,'axes.linewidth':.6,
+    mpl.rcParams.update({'font.family':['Arial' if any(f.name=='Arial' for f in mpl.font_manager.fontManager.ttflist) else 'DejaVu Sans'],'font.size':8.5,'axes.labelsize':9,'xtick.labelsize':8.5,'ytick.labelsize':8.5,'axes.linewidth':.6,
         'axes.spines.top':False,'axes.spines.right':False,'xtick.major.size':2.5,
         'ytick.major.size':2.5,'xtick.major.width':.55,'ytick.major.width':.55,
-        'legend.frameon':False,'legend.fontsize':7,'pdf.fonttype':42,
+        'legend.frameon':False,'legend.fontsize':8.5,'pdf.fonttype':42,
         'svg.fonttype':'none','svg.hashsalt':'plate','lines.linewidth':.85})
 
 def export(fig,base):

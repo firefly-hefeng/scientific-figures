@@ -39,7 +39,7 @@ def analyse(data):
         raise ValueError("Expected 3–5 sets with 4–24 nonempty exact patterns. No truncation.")
     if data.n + len(data.excluded) > 9999 or any(len(v) > 999 for v in data.groups.values()):
         raise ValueError("Use at most 9999 members and 999 per observed pattern")
-    prop = st.mpl.font_manager.FontProperties(size=7.1)
+    prop = st.mpl.font_manager.FontProperties(size=st.READOUT)
     font = st.mpl.ft2font.FT2Font(st.mpl.font_manager.findfont(prop))
     for label in data.labels:
         if (not label.isprintable() or any(not font.get_char_index(ord(c)) for c in label)
@@ -99,7 +99,7 @@ class Plate(Plan):
                 a.plot(*zip(*coords), lw=width, color=BLACK, gid=key, solid_capstyle="butt")
         self.mark(layer, key, dict(points=points(coords)), paint, draw)
 
-    def label(self, key, x, y, value, align="center", bold=False, size=7.1):
+    def label(self, key, x, y, value, align="center", bold=False, size=st.READOUT):
         s = str(value)
         if NUMBER.fullmatch(s):
             self.rules["numbers"] += 1
@@ -175,7 +175,7 @@ def radial(p, d):
     for j, val in enumerate(["0.5", "0"]):
         x = 62.7+10*j
         p.line("distance-tick-"+str(j), x, 49.55, x, 50.85)
-        p.label("distance-value-"+str(j), x, 53.1, val, size=6.8)
+        p.label("distance-value-"+str(j), x, 53.1, val, size=st.READOUT)
     p.label("distance-key", 67.7, 46.8, "1 − J")
     p.label("ring-key", 78, 37.4, "Inner to outer", "left", True)
     for j, label in enumerate(d["sets"]):
@@ -229,15 +229,17 @@ def pairs(p, d):
 
 def degree(p, d):
     k = len(d["sets"])
+    # Reserve enough room for the heading in the wider fallback font.
+    centers = [33+(i+.5)*41/k for i in range(k)]
     p.label("key", 7, 2.65, "Sets per member", "left", True)
-    for i in range(k):
-        p.label(f"degree-{i}", 27+(i+.5)*47/k, 2.65, i+1, bold=True)
+    for i, x in enumerate(centers):
+        p.label(f"degree-{i}", x, 2.65, i+1, bold=True)
     p.line("rule", 7, 5.25, 74, 5.25)
     for i, name in enumerate(d["sets"]):
         y = 5.8+(i+.5)*30/k
         p.label(f"set-{i}", 7, y, name, "left")
         for j, count in enumerate(d["degree"][i]):
-            x, ref = 27+(j+.5)*47/k, f"{i}-{j}"
+            x, ref = centers[j], f"{i}-{j}"
             p.label("count-"+ref, x, y-.9, count)
             p.bar("Degree counts", "bar-"+ref, x-19/k, y+.7,
                   (38/k)*count/max(map(max, d["degree"])), 1.1, COLORS[i])

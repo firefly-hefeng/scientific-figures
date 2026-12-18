@@ -25,6 +25,16 @@ class TestLayout(unittest.TestCase):
             page.insert_text((x, 20), s, fontsize=size, fontname='cour')
             doc.save(self.doc)
 
+    def test_table_cells_and_type_hierarchy(self):
+        from layout_guard import _runs
+        glyphs = [(ord('A'), 1, (x,y), (x,y-8,x+4,y)) for x,y in ((0,10),(4,10),(30,10),(0,20))]
+        span = dict(chars=glyphs, size=8, dir=(1.,0.))
+        self.assertEqual([len(run) for run in _runs(span)], [2,1,1])
+        self.draw(size=8.5)
+        report = check(self.doc, self.art)
+        self.assertEqual(report['size_spans'], {7.:1, 8.5:1})
+        self.assertEqual([x['text'] for x in report['small']], ['A'])
+
     def test_matching_and_width(self):
         self.draw()
         r = check(self.doc, self.art, 25.4)

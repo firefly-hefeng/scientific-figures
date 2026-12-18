@@ -48,7 +48,7 @@ def data(path):
                 raise ValueError('Rescale measurements to avoid underflow')
             if uid in ids or not math.isfinite(v) or abs(v) > 1e10 or (v and abs(v) < 1e-10):
                 raise ValueError('Use unique independent IDs and finite measurements in practical units')
-            if not label.isprintable() or font_width(label, 7.6, True) > 22:
+            if not label.isprintable() or font_width(label, S.LABEL, True) > 22:
                 raise ValueError('Use a short printable group label (22 mm)')
             ids.add(uid)
             groups.setdefault(label, []).append((j, v))
@@ -88,28 +88,28 @@ def axis(a, x, ticks, y, unit):
     prev = -math.inf
     for i, t in enumerate(ticks):
         text = fmt(t)
-        w = font_width(text, 7.2, False)
+        w = font_width(text, S.READOUT, False)
         if x(t)-w/2 < prev or w > 12:
             raise ValueError('Rescale units to shorten ticks')
         prev = x(t)+w/2+1
         a.line(f'tick{i}', [(x(t), y), (x(t), y+1.2)], .51)
-        a.label(f'text{i}', x(t), y+3.8, text, 'center', size=7.2)
-    a.label('unit', (x(ticks[0])+x(ticks[-1]))/2, y+9.2, unit, 'center', True, 7.7)
+        a.label(f'text{i}', x(t), y+3.8, text, 'center', size=S.READOUT)
+    a.label('unit', (x(ticks[0])+x(ticks[-1]))/2, y+9.2, unit, 'center', True, S.LABEL)
 
 
 def tail_scale(b, limits, top, bottom):
     """Distances from a shared origin are positive percentages on either side."""
     center, radius = 26.5, 17.5
-    b.label('lo', center-radius/2, 3.4, '< '+fmt(limits[0]), 'center', True, 7.5)
-    b.label('hi', center+radius/2, 3.4, '> '+fmt(limits[1]), 'center', True, 7.5)
-    b.label('n', 65, 3.4, 'Within / n', 'right', True, 7.5)
+    b.label('lo', center-radius/2, 3.4, '< '+fmt(limits[0]), 'center', True, S.LABEL)
+    b.label('hi', center+radius/2, 3.4, '> '+fmt(limits[1]), 'center', True, S.LABEL)
+    b.label('n', 65, 3.4, 'Within / n', 'right', True, S.LABEL)
     b.line('zero', [(center, top), (center, bottom)], .5, tint(b.spec, '#000000', 40))
     b.line('axis', [(center-radius, bottom), (center+radius, bottom)], .55)
     for k in range(-2, 3):
         u = center + radius*k/2
         b.line(f'tick{k}', [(u, bottom), (u, bottom+1.2)], .5)
-        b.label(f'v{k}', u, bottom+3.8, abs(k)*50, 'center', size=7.2)
-    b.label('tail', center, bottom+9.2, 'Observed outside limits (%)', 'center', True, 7.7)
+        b.label(f'v{k}', u, bottom+3.8, abs(k)*50, 'center', size=S.READOUT)
+    b.label('tail', center, bottom+9.2, 'Observed outside limits (%)', 'center', True, S.LABEL)
     return center, radius
 
 
@@ -124,10 +124,10 @@ def tail_bars(b, key, mid, scale, row):
         b.box(key+'tail'+str(j), center, mid-1.45, width, 2.9, row['color'],
               edge=tint(b.spec, '#000000', 60), lw=.42)
         b.label(key+'count'+str(j), center+width+sign*1.05, mid, f'{100*num/n:.1f}',
-                'left' if j else 'right', size=7.35)
+                'left' if j else 'right', size=S.READOUT)
     if not sum(tails):
         b.dot(key+'none', center, mid, '#FFFFFF', 1.5, .62)
-    b.label(key+'n', 65, mid, f'{n-sum(tails)}/{n}', 'right', size=7.5)
+    b.label(key+'n', 65, mid, f'{n-sum(tails)}/{n}', 'right', size=S.LABEL)
 
 
 def density(a, key, points, base, color):
@@ -162,19 +162,19 @@ def histogram(a, key, x, base, edges, row, info):
         else:
             a.box(key+'bin'+str(j), u, base, w, -h, row['color'], lw=.45)
             if show_values:
-                a.label(key+'freq'+str(j), u+w/2, base-h-1.85, v, 'center', size=7.)
+                a.label(key+'freq'+str(j), u+w/2, base-h-1.85, v, 'center', size=S.READOUT)
     if main:
         a.line(key+'base', [(left, base), (right, base)], .5, tint(a.spec, '#000000', 60))
         a.line(key+'height', [(left, base-11.5), (left, base)], .5)
         for j, v in enumerate(info['count_ticks']):
             y = base-11.5*v/peak
             a.line(key+f'tick{j}', [(left-1, y), (left, y)], .5)
-            a.label(key+f'count{j}', left-1.7, y, v, 'right', size=7.1)
+            a.label(key+f'count{j}', left-1.7, y, v, 'right', size=S.READOUT)
     else:
         a.line(key+'base', [(left, base), (right, base)], .54)
         if not show_values:
             a.line(key+'height', [(left, base), (left, base-11.5), (left-1, base-11.5)], .52)
-            a.label(key+'max', left-2, base-11.5, peak, 'right', size=7.)
+            a.label(key+'max', left-2, base-11.5, peak, 'right', size=S.READOUT)
 
 
 def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
@@ -184,7 +184,7 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
     main = edition == 'main'
     if view not in ('ridge', 'rain', 'hist'):
         raise ValueError('Use ridge, rain or hist')
-    if not unit.strip() or not unit.isprintable() or font_width(unit, 7.7, True) > 76:
+    if not unit.strip() or not unit.isprintable() or font_width(unit, S.LABEL, True) > 76:
         raise ValueError('Supply a short measurement with unit')
     if bins is not None and view != 'hist':
         raise ValueError('Use --bins only with hist')
@@ -246,7 +246,7 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
     side = view == 'ridge'
     left, right = 26., 105. if side else 148.
     if main:
-        left = max(21., 10+max(font_width(g, 7.6, True) for g in groups))
+        left = max(21., 10+max(font_width(g, S.LABEL, True) for g in groups))
         right = 105. if side else 164.
     x = lambda t: left+(right-left)*(float(t)-z0)/(z1-z0)
     a = Layer(0, spec, (0, 0, 112 if side else 180, height), 'a' if side else '')
@@ -260,8 +260,8 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
         counts = [np.histogram(z, bins=edges)[0] for z in samples]
         peak = max(int(v.max()) for v in counts)
         info.update(edges=edges.tolist(), peak_count=peak)
-        a.label('freq', left, 3.4, 'Count per bin' if main else 'Frequency', bold=True, size=7.8)
-        a.label('scale', right, 3.4, f'{bins} bins', 'right', size=7.3)
+        a.label('freq', left, 3.4, 'Count per bin' if main else 'Frequency', bold=True, size=S.HEADING)
+        a.label('scale', right, 3.4, f'{bins} bins', 'right', size=S.READOUT)
         if main:
             scale = MaxNLocator(nbins=3, integer=True, steps=[1, 2, 2.5, 5, 10])
             info['count_ticks'] = [int(v) for v in scale.tick_values(0, peak) if 0 <= v <= peak]
@@ -284,9 +284,9 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
         if main and not side:
             a.line('key-range', [(left, 3.4), (left+9, 3.4)], 1.65)
             a.dot('key-mid', left+4.5, 3.4, '#FFFFFF', 1.7, .77)
-            a.label('key-label', left+11, 3.4, 'Median and IQR', size=7.5)
+            a.label('key-label', left+11, 3.4, 'Median and IQR', size=S.LABEL)
         else:
-            a.label('density', 7, 3.4, 'Kernel density' if main else 'Density', bold=True, size=7.8)
+            a.label('density', 7, 3.4, 'Kernel density' if main else 'Density', bold=True, size=S.HEADING)
     if main and side:
         b = Layer(1, spec, (113, 0, 67, height), 'b')
         panels.append(b)
@@ -294,32 +294,32 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
             raise ValueError('Limits must be distinct at five significant digits')
         scale = tail_scale(b, limits, top, bottom)
         # Panel b always states both limits. Repeat them over a only if they fit.
-        w0, w1 = (font_width(fmt(t), 7.45, False)/2 for t in limits)
-        if (x(limits[0])-w0 > 8+font_width('Kernel density', 7.8, True)
+        w0, w1 = (font_width(fmt(t), S.LABEL, False)/2 for t in limits)
+        if (x(limits[0])-w0 > 8+font_width('Kernel density', S.HEADING, True)
                 and x(limits[1])-w1 > x(limits[0])+w0+1 and x(limits[1])+w1 < 112):
             for k, t in enumerate(limits):
-                a.label(f'l{k}', x(t), 3.4, fmt(t), 'center', size=7.45)
+                a.label(f'l{k}', x(t), 3.4, fmt(t), 'center', size=S.LABEL)
     elif side:
         b = Layer(1, spec, (113, 0, 67, height), 'b')
         panels.append(b)
-        b.label('lo', 17, 3.4, '< '+fmt(limits[0]), 'center', True, 7.4)
-        b.label('hi', 44, 3.4, '> '+fmt(limits[1]), 'center', True, 7.4)
-        b.label('n', 64, 3.4, 'In / n', 'right', True, 7.4)
+        b.label('lo', 17, 3.4, '< '+fmt(limits[0]), 'center', True, S.LABEL)
+        b.label('hi', 44, 3.4, '> '+fmt(limits[1]), 'center', True, S.LABEL)
+        b.label('n', 64, 3.4, 'In / n', 'right', True, S.LABEL)
         for j, center in enumerate((17, 44)):
             b.line(f'base{j}', [(center-10, bottom), (center+10, bottom)], .55)
             for k in range(3):
                 u = center-10+10*k
                 b.line(f't{j}-{k}', [(u, bottom), (u, bottom+1)])
                 b.label(f'v{j}-{k}', u, bottom+3.8, k*50, 'center')
-        b.label('tail', 30.5, bottom+9.2, 'Outside limits (%)', 'center', True, 7.7)
+        b.label('tail', 30.5, bottom+9.2, 'Outside limits (%)', 'center', True, S.LABEL)
         for k, t in enumerate(limits):
-            a.label(f'l{k}', x(t), 3.4, fmt(t), 'center', size=7.25)
+            a.label(f'l{k}', x(t), 3.4, fmt(t), 'center', size=S.READOUT)
             a.line(f'lead{k}', [(x(t), 5.7), (x(t), 8.4)], .57)
     elif main:
-        a.label('number', 174, 3.4, 'n', 'center', True, 7.6)
+        a.label('number', 174, 3.4, 'n', 'center', True, S.LABEL)
     else:
-        a.label('number', 157, 3.4, 'n', 'center', True, 7.4)
-        a.label('median', 171, 3.4, 'Median', 'center', True, 7.4)
+        a.label('number', 157, 3.4, 'n', 'center', True, S.LABEL)
+        a.label('median', 171, 3.4, 'Median', 'center', True, S.LABEL)
     if view == 'rain':
         # Use a single diameter for all groups. The area of an observation has no numeric meaning.
         dot_size = min(swarm(sorted(map(x, z)))[0] for z in samples)
@@ -335,12 +335,12 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
         row = dict(label=g, n=len(z), color=color, quartiles=[float(q1), float(med), float(q3)])
         info['groups'].append(row)
         inset = 8.5 if main and view == 'hist' else 2.7
-        a.label(key+'name', left-inset, mid, g, 'right', highlight is None or highlight == g, 7.6)
+        a.label(key+'name', left-inset, mid, g, 'right', highlight is None or highlight == g, S.LABEL)
         if main and not side:
-            a.label(key+'n', 174, mid, len(z), 'center', size=7.5)
+            a.label(key+'n', 174, mid, len(z), 'center', size=S.LABEL)
         elif not side:
-            a.label(key+'n', 157, mid, len(z), 'center', size=7.3)
-            a.label(key+'mid', 171, mid, fmt(med), 'center', True, 7.35)
+            a.label(key+'n', 157, mid, len(z), 'center', size=S.READOUT)
+            a.label(key+'mid', 171, mid, fmt(med), 'center', True, S.READOUT)
         if view == 'hist':
             row['counts'] = counts[i].tolist()
             histogram(a, key, x, base, edges, row, info)
@@ -370,8 +370,8 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
                 b.box(key+'track'+str(j), center-10, mid-1.4, 20, 2.8, '#FFFFFF', lw=.38)
                 if num:
                     b.box(key+'tail'+str(j), center-10, mid-1.4, 20*num/len(z), 2.8, color, lw=.45)
-                b.label(key+'count'+str(j), center, mid-4.2, f'{100*num/len(z):.1f}', 'center', size=7.15)
-            b.label(key+'n', 65.4, mid, f'{len(z)-sum(tails)}/{len(z)}', 'right', True, 7.2)
+                b.label(key+'count'+str(j), center, mid-4.2, f'{100*num/len(z):.1f}', 'center', size=S.READOUT)
+            b.label(key+'n', 65.4, mid, f'{len(z)-sum(tails)}/{len(z)}', 'right', True, S.READOUT)
         else:
             if main:
                 a.line(key+'quartiles', [(x(q1), mid), (x(q3), mid)], 1.65)

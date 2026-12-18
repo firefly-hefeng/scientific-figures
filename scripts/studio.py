@@ -18,15 +18,21 @@ sv='http://www.w3.org/2000/svg'
 ink='http://www.inkscape.org/namespaces/inkscape'
 ET.register_namespace('inkscape',ink)
 
-def defaults():
-    mpl.rcParams.update({'font.family':['Arial' if any(f.name=='Arial' for f in mpl.font_manager.fontManager.ttflist) else 'DejaVu Sans'],'font.size':7,'axes.linewidth':.58,'axes.edgecolor':'black','axes.labelcolor':'black','text.color':'black','xtick.color':'black','ytick.color':'black',
+# Physical points at final size. Measure and render from the same roles.
+READOUT, LABEL, HEADING, PANEL = 8., 8.5, 9., 10.5
+
+
+def defaults(*, historical=False):
+    mpl.rcParams.update({'font.family':['Arial' if any(f.name=='Arial' for f in mpl.font_manager.fontManager.ttflist) else 'DejaVu Sans'],'font.size':7 if historical else LABEL,'axes.labelsize':7 if historical else HEADING,'axes.linewidth':.58,'axes.edgecolor':'black','axes.labelcolor':'black','text.color':'black','xtick.color':'black','ytick.color':'black',
     'axes.spines.top':False,'axes.spines.right':False,'xtick.major.size':2.05,'ytick.major.size':2.05,
     'xtick.major.width':.53,'ytick.major.width':.53,'xtick.major.pad':1.9,'ytick.major.pad':1.9,
-    'xtick.labelsize':6.35,'ytick.labelsize':6.35,'axes.labelpad':2,'legend.frameon':False,'legend.fontsize':6.5,
+    'xtick.labelsize':6.35 if historical else LABEL,'ytick.labelsize':6.35 if historical else LABEL,'axes.labelpad':2,'legend.frameon':False,'legend.fontsize':6.5 if historical else LABEL,
     'legend.borderaxespad':.2,'legend.handletextpad':.42,'legend.columnspacing':.95,'legend.handlelength':1.4,
     'lines.linewidth':.78,'pdf.fonttype':42,'svg.fonttype':'none','svg.hashsalt':'science4','image.interpolation':'none',
     'axes.unicode_minus':True,'savefig.bbox':None})
-def text(a,x,y,s,size=6.8,c='black',ha='left',bold=False,**kw):
+def text(a,x,y,s,size=None,c='black',ha='left',bold=False,**kw):
+    if size is None:
+        size = 6.8 if getattr(a.figure, "_historical", False) else LABEL
     return a.text(x,y,s,color=c,fontsize=size,fontweight='bold' if bold else 'normal',va='center',ha=ha,**kw)
 def rect(a,x,y,w,h,c,edge='none',lw=.48,**kw):
     a.add_patch(Rectangle((x,y),w,h,fc=c,ec=edge,lw=lw,**kw))
@@ -87,7 +93,8 @@ def manifest(panel,x,y):
 class Panel:
     def __init__(self,key,w,h):
         self.w,self.h=w,h
-        self.index_at=(.65,2.52)
+        self.historical = False
+        self.index_at=(.75, 2.8)
         self.raw=Path('layers')/(key+'-base')
         self.over=Path('layers')/(key+'-annotations')
         self.out=Path('figures')/key
@@ -104,24 +111,28 @@ class Panel:
     def export(self,t,notes):
         write(self.fig,self.raw)
         self.fig=plt.figure(figsize=(self.w/25.4,self.h/25.4))
+        self.fig._historical = self.historical
         if notes:notes(self)
         if t:
-            text(self.layer('Index'),*self.index_at,t,9.7,bold=True)
+            text(self.layer('Index'),*self.index_at,t,9.7 if self.historical else PANEL,bold=True)
         write(self.fig,self.over)
         join(self.out,self.w,self.h,[(self.raw,0,0,'Artwork'),(self.over,0,0,'Annotations')])
         preview(self.out.with_suffix('.pdf'))
-def assemble(name,w,h,panels,make_panel=Panel):
+def assemble(name,w,h,panels,make_panel=Panel,*,historical=False):
     panels = list(panels)
     labels = [panel[0] for panel in panels]
     if (not labels or len(labels) != len(set(labels)) or
             (labels != [''] and any(not label.strip() for label in labels))):
         raise ValueError('Use unique panel labels or a single unlettered panel')
-    defaults()
+    defaults(historical=historical)
     for folder in ['layers','figures','lab-notebook']:Path(folder).mkdir(exist_ok=True)
     placements=[]; records=[]
     for t,x,y,u,v,plot,annotation in panels:
         assert not any(min(x+u,l+a)-max(x,l)>.001 and min(y+v,k+b)-max(y,k)>.001 for l,k,a,b in [d['mm'] for d in records])
         p=make_panel(name+(t or '-panel'),u,v)
+        p.historical = p.fig._historical = historical
+        if historical:
+            p.index_at = (.65, 2.52)
         plot(p)
         p.export(t,annotation)
         placements.append((p.out,x,y,t or 'Panel'))

@@ -26,28 +26,51 @@ def letters(value):
     return Counter(c for c in unicodedata.normalize('NFKC', value) if not c.isspace())
 
 
+def _runs(span):
+    """Cairo may reuse one font operation across unrelated table cells and lines."""
+    glyphs = span['chars']
+    if len(glyphs) < 2 or tuple(span['dir']) != (1., 0.):
+        yield glyphs
+        return
+    start = 0
+    for j in range(1, len(glyphs)):
+        prev, cur = glyphs[j-1], glyphs[j]
+        if (abs(cur[2][1] - prev[2][1]) > .1 or cur[2][0] < prev[2][0] - .1
+                or cur[3][0] - prev[3][2] > .6*span['size']):
+            yield glyphs[start:j]
+            start = j
+    yield glyphs[start:]
+
+
 def screen(page):
     """Use distinct text spans. Box intersections are leads for visual review."""
     spans, chars, small, edge, outside = [], [], [], [], []
+    families, sizes = Counter(), Counter()
     for span in page.get_texttrace():
         if span['type'] == 3 or span['opacity'] == 0:
             continue
-        text = ''.join(chr(c[0]) for c in span['chars'])
-        if not text.strip():
-            continue
-        chars.append(text)
-        box = pdf.Rect(span['bbox'])
-        item = dict(text=text[:80], pt=round(span['size'], 2),
-                    box_pt=[round(x, 2) for x in box])
-        spans.append((box, item))
-        if span['size'] < 6.5 - .01:
-            small.append(item)
-        if not page.rect.intersects(box):
-            outside.append(item)
-        elif not (page.rect + (-.2, -.2, .2, .2)).contains(box):
-            edge.append(item)
+        for run in _runs(span):
+            text = ''.join(chr(c[0]) for c in run)
+            if not text.strip():
+                continue
+            chars.append(text)
+            families[span['font']] += 1
+            sizes[round(span['size'], 2)] += 1
+            box = pdf.Rect(run[0][3])
+            for char in run[1:]:
+                box |= pdf.Rect(char[3])
+            item = dict(text=text[:80], pt=round(span['size'], 2),
+                        box_pt=[round(x, 2) for x in box])
+            spans.append((box, item))
+            if span['size'] < 8 - .01:
+                small.append(item)
+            if not page.rect.intersects(box):
+                outside.append(item)
+            elif not (page.rect + (-.2, -.2, .2, .2)).contains(box):
+                edge.append(item)
     return letters(''.join(chars)), dict(
-        text_spans=len(spans), min_pt=min((s['pt'] for _, s in spans), default=None),
+        text_spans=len(spans), font_spans=dict(families), size_spans=dict(sizes),
+        min_pt=min((s['pt'] for _, s in spans), default=None),
         small=small, edge=edge, outside=outside, overlaps=intersections(spans),
         line_crossings=line_crossings(page, spans))
 

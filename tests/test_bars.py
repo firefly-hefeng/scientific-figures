@@ -252,7 +252,24 @@ class BarTests(unittest.TestCase):
         detail, other = versions['detail']
         self.assertEqual(ticks, other)
         self.assertEqual([r['value'] for r in main], [r['value'] for r in detail])
-        self.assertLess(main[0]['width_mm'], detail[0]['width_mm'])
+        # The three grouping levels must be distinguishable at the larger type size.
+        width = main[0]['width_mm']
+        gaps = [(main[j]['center_mm']-main[j-1]['center_mm'])/width-1 for j in (1,3,9)]
+        for gap, target in zip(gaps, (.095, .50, 1.25)):
+            self.assertAlmostEqual(gap, target, delta=.05)
+
+    def test_main_autofit_keeps_observations_large_and_type_readable(self):
+        bars.S.defaults()
+        rows, series, blocks = bars.read_bars(INPUTS/'sorption.csv', 'sd')
+        art, w, _, _, _ = bars.plan(rows, series, blocks, 'Sorption (mg/g)', 'Pollen',
+                                    None, False, 'sd', None, edition='main')
+        self.assertTrue(89 < w < 132)
+        for row in rows:
+            self.assertGreaterEqual(row['point_radius_mm'], .8)
+            cap = art.rules['bindings']['item0_item0_'+row['key']+'-hi']['points']
+            self.assertAlmostEqual((cap[1][0]-cap[0][0])/bars.S.mm, row['width_mm']/2)
+        self.assertEqual(art.rules['appearance']['item0_item1_lab-0']['font-size'], 8.5)
+        self.assertGreaterEqual(art.rules['appearance']['item0_item1_unit']['font-size'], 9)
 
     def test_main_long_labels_signed_zero_and_invalid_edition(self):
         path = self.sample('category,value\nExtended wash and drying time,3\nStorage,0\nDelay,-2')

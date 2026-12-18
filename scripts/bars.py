@@ -143,10 +143,13 @@ def sample_ring(art, layer, key, x, y, ink=None, radius=POINT_RADIUS):
 
 def scatter(art, key, points, project, center, thickness, whiskers, ink=None, radius=POINT_RADIUS):
     """在类别方向逐个避让误差线和其他点，数值方向始终保留原坐标。"""
-    offsets = [0.] + [sign * i * .20 for i in range(1, int(thickness / .40) + 1)
+    offsets = [0.] + [sign * i * .10 for i in range(1, int(thickness / .20) + 1)
                       for sign in (-1, 1)]
     offsets = [x for x in offsets if abs(x) <= thickness/2-radius-.16]
     ordered = sorted(range(len(points)), key=lambda i: points[i]['value'])
+    # Main plates have a thinner sample outline. Keep at least 0.17 mm of paper
+    # between the edge of the sample and the painted whisker.
+    clearance = .40 if ink else .91
     # 贪心避让可能在一端卡住，先反向试排，全组都能放下才绘制。
     for order in (ordered, reversed(ordered)):
         occupied = {}
@@ -155,8 +158,8 @@ def scatter(art, key, points, project, center, thickness, whiskers, ink=None, ra
             choices = offsets
             if whiskers:
                 a, b, cap = whiskers
-                choices = [x for x in choices if abs(x) >= radius+.83 and
-                           all(math.hypot(max(abs(x)-cap, 0), y-h) >= radius+.91 for h in (a, b))]
+                choices = [x for x in choices if abs(x) >= radius+clearance and
+                           all(math.hypot(max(abs(x)-cap, 0), y-h) >= radius+clearance for h in (a, b))]
             direction = 1 if sum(x for x, _ in occupied.values()) > 0 else -1
             choices = sorted(choices, key=lambda x: (abs(x), direction*x))
             x = next((x for x in choices if all(math.hypot(x-u, y-v) >= 2*radius+.60
@@ -176,11 +179,11 @@ def scatter(art, key, points, project, center, thickness, whiskers, ink=None, ra
 
 def category_lines(label, space):
     """在词边界拆成均衡的两行，保留全部文字。"""
-    if font_width(label, 7.7, False) <= space:
+    if font_width(label, S.LABEL, False) <= space:
         return [label]
     words = label.split()
     pairs = [(' '.join(words[:i]), ' '.join(words[i:])) for i in range(1, len(words))]
-    longest = lambda pair: max(font_width(line, 7.7, False) for line in pair)
+    longest = lambda pair: max(font_width(line, S.LABEL, False) for line in pair)
     if pairs and longest(best := min(pairs, key=longest)) <= space:
         return best
     raise ValueError('Category label needs more room. Shorten it, use --horizontal or --width 180.')
@@ -200,13 +203,14 @@ def estimate_label(row, error, digits):
     limit = (max(row['upper'], max(values)) if row['value'] >= 0 else
              min(row['lower'], min(values)))
     row.update(n=len(values), error_radius=radius, estimate=' ± '.join(parts), estimate_limit=limit)
-    return font_width(row['estimate'], 7.3, False)
+    return font_width(row['estimate'], S.READOUT, False)
 
 
 def plan(data, series, blocks, unit, palette, width, horizontal, error, interval, estimate_digits=None,
          edition='detail', strict_colors=False, *, mapping=None):
     # 全图与图例共用同一半径。密集的小样本先重排，再考虑分面。
-    for radius in (POINT_RADIUS, .62, .56):
+    radii = (1., .9, .8, POINT_RADIUS, .62, .56) if edition == 'main' else (POINT_RADIUS, .62, .56)
+    for radius in radii:
         try:
             return _plan(data, series, blocks, unit, palette, width, horizontal, error, interval,
                          estimate_digits, edition, strict_colors, radius, mapping)
@@ -275,6 +279,13 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
 
     have_groups = bool(next(iter(blocks)))
     ticks = scale(data, symmetric=horizontal)
+    # Fit the data first. An explicit column width always wins.
+    if width is None and main and not horizontal and not estimates and len(data) > 6:
+        if raw:
+            width = min(180, max(89, math.ceil(12 + (k*10.5 + k-1 + 5.25) * categories
+                                                + 8 * (len(blocks)-1))))
+        else:
+            width = min(180, max(132, math.ceil(12 + len(data) * 4.25)))
     width = width or (89 if horizontal or len(data) <= 6 else 180)
     counts = {len(r['points']) for r in data}
     shared_n = raw and len(counts) == 1
@@ -293,17 +304,17 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             title += f" (n = {next(iter(counts))} per bar)"
     if bounds:
         title += ' · ' + plain(interval)
-    bottom_unit = main and horizontal and font_width(title, 8., False) < width * .58
+    bottom_unit = main and horizontal and font_width(title, S.HEADING, False) < width * .58
     if not bottom_unit:
-        art.text('unit', 2., 5., title, width - 4., True, ha='left', size=8.3)
+        art.text('unit', 2., 5., title, width - 4., True, ha='left', size=S.HEADING)
     top = 2. if bottom_unit and not labels else 10.
     if labels or estimates:
-        sizes = [font_width(label, 7.7, False) + 10. for label in labels]
-        sample_width = font_width('Sample', 7.7, False) + 8. if estimates and not main else 0.
+        sizes = [font_width(label, S.LABEL, False) + 10. for label in labels]
+        sample_width = font_width('Sample', S.LABEL, False) + 8. if estimates and not main else 0.
         start = width - sum(sizes) - sample_width
         if start < 2:
             raise ValueError('Shorten the series labels or increase --width')
-        if not bottom_unit and start < 8 + font_width(title, 8.3, True):
+        if not bottom_unit and start < 8 + font_width(title, S.HEADING, True):
             top += 6.
         y = top - 5.1
         if sample_width:
@@ -321,20 +332,20 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             art.text(f'series-{i}', start+6., y, label, sizes[i]-8., ha='left')
             start += sizes[i]
     # Reserve fixed physical space for end labels outside the numeric scale.
-    numeric_width = max(font_width(fmt(x), 7.7, False) for x in ticks)
-    category_width = max(font_width(r['category'], 7.7, False) for r in data)
+    numeric_width = max(font_width(fmt(x), S.LABEL, False) for x in ticks)
+    category_width = max(font_width(r['category'], S.LABEL, False) for r in data)
     signed = series == [''] and not (main and raw) and any(r['value'] < 0 for r in data)
-    block_gap = .52 if main else .32
+    block_gap = .75 / (k + .5) if main else .32
     readout = lambda v: ('+' if main and signed and horizontal and v > 0 else '') + fmt(v)
     names = {r['category']: [r['category']] for r in data}
     if main:
         space = .34*width if horizontal else (width-5.8-numeric_width)/(categories+block_gap*(len(blocks)-1))-1.
         names = {name: category_lines(name, space) for name in names}
-        category_width = max(font_width(line, 7.7, False) for lines in names.values() for line in lines)
-    # 7.7 pt 文字在 SVG 复核中的整字框约 3.7 mm，双行标签保留基线净距。
+        category_width = max(font_width(line, S.LABEL, False) for lines in names.values() for line in lines)
+    # 按最终字号量宽，双行标签保留基线净距。
     extra = 4.3 if any(len(lines) > 1 for lines in names.values()) else 0.
     if horizontal:
-        label_pad = max(font_width(readout(r['value']), 7.7, False) for r in data) + 3
+        label_pad = max(font_width(readout(r['value']), S.LABEL, False) for r in data) + 3
         if have_groups:
             raise ValueError('Use vertical columns for multiple category blocks')
         left = category_width + 4 + (label_pad if ticks[0] < 0 else numeric_width/2)
@@ -347,7 +358,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         height = bottom + (13.5 if bottom_unit else 8.)
         if bottom_unit:
             art.text('unit', (left+right)/2, bottom+10.6, title, min(left+right, 2*width-left-right)-4,
-                     size=8.)
+                     size=S.HEADING)
         if height > 240:
             raise ValueError('Too many rows. Split into smaller figures.')
         start, end = left, right
@@ -360,7 +371,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         top += .5 if raw or main else 2.1
         depth = 43 if width == 89 else (60 if raw else 53)
         if main:
-            depth = (43 if raw else 39) if width == 89 else (58 if raw else 47)
+            depth = (43 if raw else 39) if width == 89 else (76 if raw and not estimates else 58 if raw else 43)
         if estimates:
             widest = max(estimate_label(r, error, estimate_digits) for r in data)
             high = max(r['estimate_limit'] for r in data)
@@ -387,11 +398,11 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
     thickness = min(13., pitch/(k+.45)*.91)
     if main:
         thickness = (min(3.35, pitch/(k+.45)*.80) if horizontal else
-                     min(10.5 if raw else 9., pitch/(k+.72)*.81))
+                     min(12.5 if raw else 10., pitch/(k+.5+.095*(k-1))))
     if thickness < 2.3:
         raise ValueError('Bars would be too narrow. Use a wider plot or split the categories.')
     if main:
-        spacing = thickness + min(1., thickness*.12)
+        spacing = thickness + min(1., thickness*.095)
     if estimates:
         spacing = max(thickness+2., widest+1.6)
         if pitch - (k-1)*spacing < max(widest, thickness)+1.8:
@@ -452,24 +463,24 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             lo, hi = project(r['lower']), project(r['upper'])
             cap = min(1.25 if raw else 1.65, thickness*.23)
             if main:
-                cap = min(1.05 if raw else 1.3, thickness*.23)
+                cap = thickness*.25
             whiskers = (lo, hi, cap)
             tip = hi if side > 0 else lo
             if lo != hi:
-                art.shape('Intervals', key+'-range', [xy(center,lo), xy(center,hi)], lw=.52 if main else .62)
+                art.shape('Intervals', key+'-range', [xy(center,lo), xy(center,hi)], lw=.68 if main else .62)
                 for sub, v in [('lo',lo), ('hi',hi)]:
-                    art.shape('Intervals', key+'-'+sub, [xy(center-cap,v),xy(center+cap,v)], lw=.5 if main else .6)
+                    art.shape('Intervals', key+'-'+sub, [xy(center-cap,v),xy(center+cap,v)], lw=.65 if main else .6)
         if raw:
             if estimates:
                 y = project(r['estimate_limit']) + (-2.5 if side > 0 else 4.4)
                 r['estimate_y_mm'] = y
-                art.text(key+'-estimate', center, y, r['estimate'], widest, size=7.3)
+                art.text(key+'-estimate', center, y, r['estimate'], widest, size=S.READOUT)
             if estimates or main:
                 pending.append((r, None if r['lower'] == r['upper'] else whiskers))
             else:
                 scatter(art, key, r['points'], project, center, thickness, whiskers, radius=radius)
             if not shared_n:
-                art.text(key+'-n', center, height-8.-7*have_groups-extra, f"n={len(r['points'])}", thickness, size=7.05)
+                art.text(key+'-n', center, height-8.-7*have_groups-extra, f"n={len(r['points'])}", thickness, size=S.READOUT)
         elif horizontal:
             # Label only on white, and retain explicit signs. Light series inks stay off small type.
             text_ink = (ink if main and signed and value and 1.05/(luminance(ink)+.05) >= 4.5
@@ -478,7 +489,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
                      ha='left' if side > 0 else 'right', ink=text_ink)
         elif not main or not value:
             art.text(key+'-number', center, tip-1.6 if side > 0 else tip+3.65,
-                     fmt(value), min(pitch,thickness/.91)-.3, size=7.2)
+                     fmt(value), min(pitch,thickness/.91)-.3, size=S.READOUT)
     art.shape('Baseline', 'zero', [xy(origin,zero), xy(bottom if horizontal else right,zero)], lw=.65)
     # 首柱可能为零。所有柱与基线绘完后再叠点，避免后绘的柱或基线盖住圆点。
     for r, whiskers in pending:

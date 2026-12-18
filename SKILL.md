@@ -1,6 +1,6 @@
 ---
 name: scientific-figures
-description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for bar charts, compositions, distributions, statistical plots, set intersections, waterfall charts, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研选图、柱状图、堆叠柱、流图、雨云图、矩阵图、韦恩图、UpSet、瀑布图、科学配色、机制示意、组图拼版和投稿前审校。
+description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for R/ggplot2, ComplexHeatmap, UpSet, ggridges, ggbeeswarm, ggalluvial, bar charts, compositions, distributions, statistical plots, set intersections, waterfall charts, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研选图、柱状图、堆叠柱、流图、雨云图、矩阵图、韦恩图、UpSet、瀑布图、科学配色、机制示意、组图拼版和投稿前审校。
 ---
 
 # 科研绘图与主图拼版
@@ -11,6 +11,12 @@ description: Create, refine and review reproducible scientific figures from data
 - 以当前 `SKILL.md` 所在目录定位 `scripts/`、`references/` 和 `requirements.txt`。在用户项目中保存代码、图件与记录。安装目录可以只读，工作目录可以在别处。
 - 使用当前环境提供的文件、代码执行和图像查看工具。已有 R、Python 或专业矢量工作流时优先沿用。若无法运行代码，交付可运行脚本和所需输入说明。若无法查看图像，明确哪些图件尚未目视复核。
 - 仅在重绘随附示例时调用 [render.py](scripts/render.py)，按需选择 `quant`、`microscopy`、`tissue`、`dense` 或 `all`。依赖和命令见[复现方法](references/production.md)。处理用户数据时按字段、实验设计与输出尺寸改写项目脚本。
+
+## 新图先锁定字体层级与物理尺寸
+
+- 对新作、改稿、单图、整批与手写脚本都执行。遵守用户与目标期刊的明确要求。其余按最终尺寸先用 Arial 常规体与粗体，缺少该字体时选已安装的 DejaVu Sans 或 Liberation Sans。中文先查有对应字形的专业黑体。检查全套字形、SVG 实际字体与 PDF 嵌字。不要从截图断言字体。每次换字后重新测量。
+- 辅助数字 8 pt，刻度、行列名与图例约 8.5 pt，轴名和主要组名 9–9.5 pt，分面字母 10.5 pt 粗体。分组线与文字贴近，保留误差帽和观测点轮廓。小图先量字高相对轴高与行距的比例。长标签按语义换行、试 35°、45° 或 55–60° 斜排，或移到纵轴。缩减重复单位、收紧柱组、拆面或调整成图宽高，避免通过缩小字号挤进版面。回读最终 PDF 中的实际字号、字体和越界提示，拼版后再验一次。仅按要求复现历史样稿时保留原来的字级。
+- 用户偏好 R、项目已有 R，或需要双树注释热图、精确集合交集、山脊密度、蜂群原始点、贯穿多阶段的流带时，优先查看 [R 专业绘图库](references/r-plots.md)。先运行 [r_plots.py](scripts/r_plots.py) 的 `--probe`，再按数据调用相应库。复用同一名称色表与物理字号，生成原生代码、矢量图和核对表。专用库也须复核原始记录。缺包先说明，勿擅改现有 R 项目或全局库。
 
 ## 先决定每幅图让读者查哪个量
 
@@ -63,7 +69,7 @@ description: Create, refine and review reproducible scientific figures from data
 - 处理数据图、科学插图或大组图时，先看 [V4 实现和验收方法](references/production.md) 中对应示例。参考图只提取有用的视觉关系，尊重数据类型。迭代先对照原版，保留原有优点。
 
 ## 建立证据与版面
-- 明确主问题、证据级别、读图顺序、独立观测单位与最终栏宽。针对具体投稿核对期刊现行要求。未指定时先试 89 或 180 mm，正文 7–8 pt，分面字母 10 pt 粗体，线宽 0.5–0.8 pt。中文说明或正式图册优先黑色 LaTeX 排版。
+- 明确主问题、证据级别、读图顺序、独立观测单位与最终栏宽。针对具体投稿核对期刊现行要求。未指定时先试 89 或 180 mm，按上述 8–10.5 pt 层级排字，线宽 0.5–0.8 pt。中文说明或正式图册优先黑色 LaTeX 排版。
 - 查阅用户给的参考图，优先查看项目中提供的同类样图。缺少本地参考时使用随附案例。白底黑字，紧凑留白，统一无衬线字体。先看 [八组参考色卡](references/palettes.png)，按图型从 scripts/palettes.py 选择。配对可用 Estuary，分层可用 Bathymetry，低饱和填充可用 Porcelain 或 Lilac，多队列可用 Canopy，灰色对照可用 Pollen，荧光类别可用 Fluorite，深色标记可用 Garnet。多色板是备选，同一语义跨面固定。先用真实数据试主色与备选色，比较小点、细线、浅色背景和叠加效果。小点的轮廓与坐标用黑色，彩色数据线需有足够对比度。有序数据用同一卡的有序原色和明确分档，只有给定色表包含完整连续色阶时才逐值使用。颜色辅以形状、线型或直接标注，检查灰度与色觉差异。
 - 在项目 lab-notebook 下独立记录输入版本和哈希、许可、分析脚本、软件版本、随机种子、剔除与缺失、统计选择、每轮渲染问题及修改。敏感数据保留在授权位置并用受控索引引用。没有数据时仅在可用样例的任务中使用明示的模拟数据，禁止把截图反推当原始数据。
 

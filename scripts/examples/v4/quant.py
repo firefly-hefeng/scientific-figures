@@ -129,4 +129,4 @@ def loofit(p):
     a.axhline(m[0],color='black',lw=.53,ls='--')
     a.scatter(np.arange(1,25),loo,s=11,fc=cols[2],ec='black',lw=.5)
     a.set(xticks=[1,12,24],xlim=(0,25),xlabel='Pair ID',ylabel='Mean Δ (a.u.)')
-assemble('F1',180,128,[('a',0,0,84,74,heat,sets),('b',84,0,39,74,ridge,ridgekey),('c',123,0,57,74,forest,test),('d',0,75,56,53,chord,None),('e',56,75,50,53,paired,pairednote),('f',106,75,74,53,scatter,None)])
+assemble('F1',180,128,[('a',0,0,84,74,heat,sets),('b',84,0,39,74,ridge,ridgekey),('c',123,0,57,74,forest,test),('d',0,75,56,53,chord,None),('e',56,75,50,53,paired,pairednote),('f',106,75,74,53,scatter,None)],historical=True)

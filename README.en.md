@@ -126,6 +126,8 @@ For one plate, replace `all` with `quant`, `microscopy`, `tissue` or `dense`. Ch
 
 Create a [named colour key](references/style-check.md#按名称复用项目配色) with `python scripts/palettes.py --palette Garnet --labels Laminar Mixed Turbulent --out states.json`. Reuse `--color-map states.json` for bars, compositions and distributions. For a single named comparison, bars and distributions also accept `--highlight`. Try `--ordered` for ordered distributions or `--palette Garnet` for signed matrices. [Proof reports](references/finishing.md) flag weak text contrast and similar fills for review.
 
+New plots start at 8 pt for values, 8.5 pt for ticks and legends, and 9 pt for axis labels at final size. Check the embedded font and physical sizes in the layout report. With an existing R installation, run `python scripts/r_plots.py --probe` for [optional R renderers](references/r-plots.md) using ComplexHeatmap, ggridges, ggbeeswarm and ggalluvial.
+
 Explore the [production notes in Chinese](references/production.md), [eight palettes](references/palettes.png) and [assembly code](scripts/studio.py).
 
 ### Check a new figure

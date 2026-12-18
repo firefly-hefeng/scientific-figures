@@ -142,6 +142,8 @@ python scripts/render.py all --out build
 
 用 `python scripts/palettes.py --palette Garnet --labels Laminar Mixed Turbulent --out states.json` 生成类别配色建议。柱图、组成和分布脚本可复用 `--color-map states.json`。若只强调指定组，柱图或分布图可单独用 `--highlight`。有序分布用 `--ordered`，正负矩阵可选 `--palette Garnet`。查看[校样报告](references/finishing.md)中的文字对比与近色提示。
 
+新图默认按最终尺寸选择 Arial 等专业无衬线字体，辅助读数从 8 pt 起，刻度和图例约 8.5 pt，轴名约 9 pt。导出后[复核实际字体与字号](references/style-check.md)。已有 R 环境可用 `python scripts/r_plots.py --probe`，按任务调用 [ComplexHeatmap、ggridges、ggbeeswarm 与 ggalluvial](references/r-plots.md)。只有对应的 R 图型需要这些包。
+
 更多细节见 [绘图与验收方法](references/production.md)、[八组配色](references/palettes.png) 和 [拼版程序](scripts/studio.py)。
 
 ### 检查新图

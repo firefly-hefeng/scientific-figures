@@ -51,7 +51,7 @@ class Canvas(Marks):
             self.line(f'{key}-{sign}', [(x-1, y-sign), (x+1, y+sign)], .58)
 
     def cell_label(self, key, x, y, text, bold, reverse):
-        self.label(key, x, y, text, 'center', bold, 7.15)
+        self.label(key, x, y, text, 'center', bold, S.READOUT)
         if reverse:
             # Retain the original text anchor and inventory from Marks.label.
             self.spec['appearance'][self.uid+'1_'+key]['fill'] = WHITE
@@ -72,7 +72,7 @@ class Matrix:
         return f'{v:.{self.decimals}f}'.replace('-', '−')
 
 
-def validate_label(s, width, size=7.7):
+def validate_label(s, width, size=S.LABEL):
     if font_width(plain(s), size, True) > width:
         raise ValueError(f'Shorten {s!r} to fit {width:g} mm')
     return s
@@ -87,7 +87,7 @@ def read_matrix(path, unit='Value', step=None):
     header = records[0]
     if len(set(header)) != len(header):
         raise ValueError('Column names must be unique')
-    validate_label(unit, 32, 8.1)
+    validate_label(unit, 32, S.HEADING)
     validate_label(header[0], 18)
     sites = [validate_label(s, 80 / (len(header)-1)-1) for s in header[1:]]
     values, labels, measured = [], [], []
@@ -192,14 +192,14 @@ def tree(p, key, links, order, tips, axis, depth, rows=True):
 
 
 def scale(p, matrix, unit, x, y, cell=9):
-    p.label('unit', x-2, y+1.5, unit, 'right', True, 7.7)
+    p.label('unit', x-2, y+1.5, unit, 'right', True, S.LABEL)
     for i, c in enumerate(p.inks):
         p.box(f'bin{i}', x+i*cell, y, cell, 3.1, c, lw=.38)
     for j in range(-3, 4):
         s = f'{j*matrix.step:f}'.replace('-', '−')
-        if font_width(s, 7, False) > cell-.4:
+        if font_width(s, S.READOUT, False) > cell-.4:
             raise ValueError('Rescale numeric units for readable bin edges')
-        p.label(f'boundary{j}', x+(j+3)*cell, y+5.8, s, 'center', size=7)
+        p.label(f'boundary{j}', x+(j+3)*cell, y+5.8, s, 'center', size=S.READOUT)
 
 
 def key(p, x, y, zero_dot=False):
@@ -215,12 +215,12 @@ def key(p, x, y, zero_dot=False):
 def tiles(p, matrix, spec, x, dy, cell, names, mark_min, main=False, pitch=PITCH):
     align = 'left' if not mark_min and not p.spec.get('legacy_cluster') else 'right'
     for j, c in enumerate(spec['cols']):
-        p.label(f'site{c}', x+(j+.5)*cell, dy[0]-5.6, matrix.sites[c], 'center', True, 7.7)
-    p.label('item', names, dy[0]-5.6, matrix.field, align, True, 7.7)
+        p.label(f'site{c}', x+(j+.5)*cell, dy[0]-5.6, matrix.sites[c], 'center', True, S.LABEL)
+    p.label('item', names, dy[0]-5.6, matrix.field, align, True, S.LABEL)
     for i, (r, y) in enumerate(zip(spec['rows'], dy)):
-        p.label(f'row{r}', names, y, matrix.labels[r], align, bold=(matrix.labels[r] == spec.get('focus')), size=7.6)
+        p.label(f'row{r}', names, y, matrix.labels[r], align, bold=(matrix.labels[r] == spec.get('focus')), size=S.LABEL)
         if matrix.labels[r] == spec.get('focus'):
-            cx = names + font_width(matrix.labels[r], 7.6, True) + 2.2
+            cx = names + font_width(matrix.labels[r], S.LABEL, True) + 2.2
             p.path('selected', [(cx-1,y),(cx,y-1),(cx+1,y),(cx,y+1)], WHITE, BLACK, .81)
         for j, c in enumerate(spec['cols']):
             value = matrix.values[r][c]
@@ -237,7 +237,7 @@ def tiles(p, matrix, spec, x, dy, cell, names, mark_min, main=False, pitch=PITCH
                 p.cross('missing-'+name, cx, y)
             elif inside or not main or value == 0:
                 s = '0' if main and not value else matrix.fmt(value)
-                if font_width(s,7.15,inside) > cell-1:
+                if font_width(s,S.READOUT,inside) > cell-1:
                     raise ValueError('Rescale or shorten measurements for this cell size')
                 p.cell_label('value-'+name, cx, y, s, inside, reverse)
             elif value < 0:
@@ -253,7 +253,7 @@ def heat(matrix, spec, unit, rules):
     n = len(matrix.sites)
     main = rules['edition'] == 'main'
     tiles(p, matrix, spec, 24, ys, 116/n, 21, True, main)
-    p.label('summary', 159.5, ys[0]-5.6, 'Positive / observed', 'center', True, 7.6)
+    p.label('summary', 159.5, ys[0]-5.6, 'Positive / observed', 'center', True, S.LABEL)
     for r, y, info in zip(spec['rows'], ys, spec['stats']):
         pos, total = info['positive'], info['observed']
         edge = 'none' if main else BLACK
@@ -261,7 +261,7 @@ def heat(matrix, spec, unit, rules):
             p.box(f'all-{r}', 144, y-1.25, 20, 2.5, WHITE)
         if pos:
             p.box(f'pos-{r}', 144, y-1.25, 20*pos/total, 2.5, p.inks[-1], edge)
-        p.label(f'read-{r}', 178, y, f'{pos} / {total}', 'right', size=7.3)
+        p.label(f'read-{r}', 178, y, f'{pos} / {total}', 'right', size=S.READOUT)
     if main:
         p.line('minus-key', [(109,ys[-1]+14.8),(110.5,ys[-1]+14.8)], .58)
         p.label('minus-key-text', 113, ys[-1]+14.8, 'Negative')
@@ -279,20 +279,20 @@ def bars(matrix, spec, unit, rules):
     main = rules['edition'] == 'main'
     # Repeating short identifiers at the far edge helps follow long rows across white gaps.
     mirror = main and len(matrix.sites) >= 4 and len(ys) >= 10 and max(
-        font_width(s, 7.5, False) for s in matrix.labels) <= 10
+        font_width(s, S.LABEL, False) for s in matrix.labels) <= 10
     cell = (143 if mirror else 154)/len(spec['cols'])
     side = cell/2-3.6
     limit = matrix.step*3
-    p.label('unit', 1.5, 3.6, unit, bold=True, size=8)
+    p.label('unit', 1.5, 3.6, unit, bold=True, size=S.HEADING)
     key(p, 145, 3.6, True)
-    p.label('item', 20, 10, matrix.field, 'right', True, 7.7)
+    p.label('item', 20, 10, matrix.field, 'right', True, S.LABEL)
     for i, caption in enumerate(matrix.labels):
-        p.label(f'row{i}', 20, ys[i], caption, 'right', size=7.5)
+        p.label(f'row{i}', 20, ys[i], caption, 'right', size=S.LABEL)
         if mirror:
-            p.label(f'echo{i}', 169, ys[i], caption, size=7.5)
+            p.label(f'echo{i}', 169, ys[i], caption, size=S.LABEL)
     for j, label in enumerate(matrix.sites):
         cx, bottom = 23+cell*(j+.5), ys[-1]+3.6
-        p.label(f'site{j}', cx, 10, label, 'center', True, 7.7)
+        p.label(f'site{j}', cx, 10, label, 'center', True, S.LABEL)
         p.line(f'axis{j}', [(cx-side, bottom), (cx+side, bottom)], .56)
         start = 13.6
         for i, row in enumerate(matrix.values):
@@ -305,9 +305,9 @@ def bars(matrix, spec, unit, rules):
             p.line(f'tick{j}-{k}', [(x,bottom),(x,bottom+1)], .53)
             if k in (-3, 0, 3):
                 s = '0' if k == 0 else f'{matrix.step*k:f}'.replace('-', '−')
-                if font_width(s, 7.1, False) > 6.7:
+                if font_width(s, S.READOUT, False) > 6.7:
                     raise ValueError('Rescale the numeric limits for the bar axes')
-                p.label(f'edge{j}-{k}', x, bottom+4, s, 'center', size=7.1)
+                p.label(f'edge{j}-{k}', x, bottom+4, s, 'center', size=S.READOUT)
         for i, row in enumerate(matrix.values):
             y, value = ys[i], row[j]
             obj = f'r{i}-c{j}'
@@ -326,10 +326,10 @@ def bars(matrix, spec, unit, rules):
                 # Overlay no bar text. Put the reading to the free side of the common zero.
                 sign = 1 if span > 0 else -1
                 text = ('+' if span > 0 else '') + matrix.fmt(value)
-                if font_width(text, 7, False) > cell/2-2:
+                if font_width(text, S.READOUT, False) > cell/2-2:
                     raise ValueError('Rescale the measurements for the bar labels')
                 p.label('value-'+obj, cx-sign*1.32, y, text,
-                        'right' if sign>0 else 'left', size=7)
+                        'right' if sign>0 else 'left', size=S.READOUT)
     return h, [p.panel()]
 
 
@@ -339,7 +339,7 @@ def clustered(matrix, spec, unit, rules):
     pitch = 5.05 if main else PITCH
     ys = [34+i*pitch+(2.4 if i>=count else 0) for i in range(len(spec['rows']))]
     h = ys[-1]+17
-    widest = max(font_width(k, 7.7, True)+(3.8 if k==spec.get('focus') else 0)
+    widest = max(font_width(k, S.LABEL, True)+(3.8 if k==spec.get('focus') else 0)
                  for k in matrix.labels+[matrix.field])
     split = max(117, 107+widest) if main else 128
     a = Canvas(0, rules, (0, 0, split-1, h), 'a')
@@ -366,17 +366,17 @@ def clustered(matrix, spec, unit, rules):
         compact_ranges(b, matrix, spec, ys, pitch)
         return h, [a.panel(), b.panel()]
     # Signed envelopes share the same units, class boundaries and row centers.
-    b.label('min', 6.4, 28.4, 'Min.', 'center', True, 7.7)
-    b.label('range', 26.4, 28.4, 'Observed range', 'center', True, 7.7)
-    b.label('max', 47, 28.4, 'Max.', 'center', True, 7.7)
+    b.label('min', 6.4, 28.4, 'Min.', 'center', True, S.LABEL)
+    b.label('range', 26.4, 28.4, 'Observed range', 'center', True, S.LABEL)
+    b.label('max', 47, 28.4, 'Max.', 'center', True, S.LABEL)
     key(b, 13.7, 11.8)
     xpos = lambda v: 26.4+14.1*float(v/(3*matrix.step))
     for row, y, stat in zip(spec['rows'], ys, spec['stats']):
         lo, hi = stat['low'], stat['high']
-        if any(font_width(matrix.fmt(v), 7.2, False) > 9.3 for v in (lo,hi)):
+        if any(font_width(matrix.fmt(v), S.READOUT, False) > 9.3 for v in (lo,hi)):
             raise ValueError('Rescale the measurements for readable range limits')
-        b.label(f'min{row}', 10.8, y, matrix.fmt(lo), 'right', size=7.2)
-        b.label(f'max{row}', 42, y, matrix.fmt(hi), 'left', size=7.2)
+        b.label(f'min{row}', 10.8, y, matrix.fmt(lo), 'right', size=S.READOUT)
+        b.label(f'max{row}', 42, y, matrix.fmt(hi), 'left', size=S.READOUT)
         if stat['observed'] < 2:
             b.cross(f'unavailable{row}', 26.4, y)
         elif lo == hi:
@@ -408,13 +408,13 @@ def compact_ranges(p, matrix, spec, ys, pitch):
     key(p, 6, 11.8)
     p.line('minus-key', [(5.25,17.2),(6.75,17.2)], .58)
     p.label('minus-key-text', 9, 17.2, 'Negative')
-    p.label('range', mid, 28.4, 'Observed range', 'center', True, 7.7)
-    p.label('positive', width-8, 28.4, 'n(>0) / n', 'center', True, 7.7)
+    p.label('range', mid, 28.4, 'Observed range', 'center', True, S.LABEL)
+    p.label('positive', width-8, 28.4, 'n(>0) / n', 'center', True, S.LABEL)
     xpos = lambda v: mid + (mid-3)*float(v/(3*matrix.step))
     for row, y, stat in zip(spec['rows'], ys, spec['stats']):
         lo, hi = stat['low'], stat['high']
         active = matrix.labels[row] == spec.get('focus')
-        p.label(f'pos{row}', width-8, y, f"{stat['positive']} / {stat['observed']}", 'center', active, 7.2)
+        p.label(f'pos{row}', width-8, y, f"{stat['positive']} / {stat['observed']}", 'center', active, S.READOUT)
         if stat['observed'] == 1:
             p.cross(f'unavailable{row}', mid, y)
             continue
@@ -428,7 +428,7 @@ def compact_ranges(p, matrix, spec, ys, pitch):
                 p.dot(f'end{row}-{j}', xpos(val), y, level(val, matrix.step, p.inks), 1.8, .7 if active else .42)
     z = ys[-1]+4.6
     p.line('baseline', [(3,z), (2*mid-3,z)], .56)
-    widest = max(font_width(f'{matrix.step*j:f}'.replace('-', '−'), 7.05, False) for j in (-3,3))
+    widest = max(font_width(f'{matrix.step*j:f}'.replace('-', '−'), S.READOUT, False) for j in (-3,3))
     for j in range(-3, 4):
         v = xpos(matrix.step*j)
         p.line(f'tick{j}', [(v,z), (v,z+1)], .53)
@@ -442,8 +442,8 @@ def atlas(matrix, spec, unit, rules):
     top, panels = clustered(matrix, spec, unit, rules)
     p = Canvas(2, rules, (0, top+1, WIDTH, 51), 'c')
     cell = 80/len(spec['cols'])
-    p.label('unit', 23, 3.8, unit, bold=True, size=7.7)
-    p.label('measure', 119, 3.8, 'Observed values', bold=True, size=7.7)
+    p.label('unit', 23, 3.8, unit, bold=True, size=S.LABEL)
+    p.label('measure', 119, 3.8, 'Observed values', bold=True, size=S.LABEL)
     axis = lambda v: 24 - 16*float(v/(3*matrix.step))
     p.line('axis', [(23,8), (23,40)], .55)
     p.line('reference', [(23,24), (103,24)], .52, tint(rules, BLACK, 60))
@@ -482,7 +482,7 @@ def atlas(matrix, spec, unit, rules):
         p.path(key, [(x-d,y),(x,y-d),(x+d,y),(x,y+d)], fill, BLACK, .81)
     if 'focus' in spec:
         diamond('focus', 76, 3.8, WHITE)
-        p.label('focus-name', 78.5, 3.8, spec['focus'], bold=True, size=7.6)
+        p.label('focus-name', 78.5, 3.8, spec['focus'], bold=True, size=S.LABEL)
     spec['columns'] = []
     p.label('missing-head', 113, 13, 'Site', bold=True)
     p.label('n', 143, 13, 'n', 'right', True)
@@ -501,9 +501,9 @@ def atlas(matrix, spec, unit, rules):
         n = len(points)
         median = (points[(n-1)//2][2]+points[n//2][2])/2
         spec['columns'].append(dict(site=matrix.sites[col], observed=n, median=median))
-        p.label(f'col{col}', x, 46, matrix.sites[col], 'center', True, 7.5)
+        p.label(f'col{col}', x, 46, matrix.sites[col], 'center', True, S.LABEL)
         y = 19+j*5.15
-        if font_width(matrix.sites[col], 7.05, False) > 23:
+        if font_width(matrix.sites[col], S.READOUT, False) > 23:
             raise ValueError('Shorten the site identifier for the atlas legend')
         p.label(f'site{col}', 113, y, matrix.sites[col])
         p.label(f'count{col}', 143, y, n, 'right')

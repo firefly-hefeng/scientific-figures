@@ -9,6 +9,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from layout_guard import check
 CASES = [
     ('bars', 'bars', 'Fragments (n)', []),
     ('bars', 'bars_grouped', 'Yield (%)', []),
@@ -53,6 +55,10 @@ class SeriesTests(unittest.TestCase):
                 style = json.loads((project / 'lab-notebook' / (name+'-style.json')).read_text('utf8'))
                 self.assertTrue(style['ok'])
                 self.assertGreater(style['bindings_verified'], 0)
+                layout = check(project/'figures'/(name+'.pdf'), project/'figures'/(name+'.svg'))
+                self.assertGreaterEqual(layout['min_pt'], 8, name)
+                self.assertTrue(layout['font_spans'], name)
+                self.assertFalse(layout['fonts_to_review'], name)
                 plan.append(dict(id=name, svg=f'{name}/figures/{name}.svg'))
             plan[9]['checks'] = [dict(match='item1_item1_min[0-9]*', count=17,
                                       panel='p1', inside_mm=[128, 0, 180, 146.2])]

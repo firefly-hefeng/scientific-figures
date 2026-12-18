@@ -1,0 +1,44 @@
+# 按读数选择 R 绘图库
+
+在技能目录运行 `python scripts/r_plots.py --probe`。本机已有 R 时，入口按给定的 `--rscript`、PATH、Windows 的 R 注册信息依次定位。每次以独立的 `Rscript --vanilla` 运行，不读取项目启动脚本，不自动安装包或修改库。仅在选用 R 入口时需要下列包。依赖只在项目启动脚本可见时，请在该项目已配置的环境中运行并重新检查可用性。
+
+所有图共用 `jsonlite`、`svglite`、`systemfonts` 与 R 的 Cairo PDF 设备，Python 使用项目原有的 lxml 与 PyMuPDF。验证组合为 R 4.6.1、jsonlite 2.0.0、svglite 2.2.2、systemfonts 1.3.2、ComplexHeatmap 2.28.0、ggplot2 4.0.3、ggridges 0.5.7、ggbeeswarm 0.7.3、ggalluvial 0.12.6。版本号为复现实测记录。遇到不同 SVG 样式声明会停止并保留原件供核对。
+
+| 问题 | 调用的脚本与库 | 如何读与核对 |
+|---|---|---|
+| 哪些行列相似，哪些值缺测 | [r_heatmap.R](../scripts/r_heatmap.R) · ComplexHeatmap | 原量纲欧氏距离，平均连接。只用完整行建两棵树。部分缺测行按原序另放，× 表示缺测。右侧分子为正值数，分母含真零。导出叶序、合并和树高。|
+| 哪些集合组合精确共现 | [r_upset.R](../scripts/r_upset.R) · ComplexHeatmap UpSet | 按集合个数分段，再按精确组合数降序。集合总量拆成独占和共享。全零成员单列 None，保留 ID。用并集核对横向各柱之和。|
+| 批次分布的峰和尾部如何变化 | [r_distribution.R](../scripts/r_distribution.R) · ggplot2 + ggridges | 分组顺序取首次出现。共用指定高斯核带宽、481 点网格及纵向倍率。短刻痕标原始值，较长刻痕标重复值，核密度尾部不代表超限人数。|
+| 各组有哪些真实观测 | 同一分布脚本 · ggplot2 + ggbeeswarm | 每个 ID 一个点，只横向避让。右侧窄箱为 Q1 到 Q3，横线为中位数，按 R type 7 插值。导出逐点表和各组分位数。|
+| 同一对象贯穿哪些阶段 | [r_alluvial.R](../scripts/r_alluvial.R) · ggplot2 + ggalluvial | 每条带表示一条完整路径，色调始终对应起点。各阶段节点按当前状态着色。下表每列一种路径，连续同状态合并，最底行是次数。带交叉时查下表。只有分阶段总数时不能还原个体流向。|
+
+## 用随附模拟表试绘
+
+在技能目录执行，`--out` 指向新目录或空目录。每个案例都有独立的源文件、表格及输出。若要在其他目录执行，请替换程序与输入路径。
+
+```sh
+python scripts/r_plots.py heatmap references/inputs/profile.csv --unit "Pearson r" --out trial/R01
+python scripts/r_plots.py ridge references/inputs/deviation.csv --unit "Thickness deviation (nm)" --bw 0.28 --out trial/R02
+python scripts/r_plots.py swarm references/inputs/film.csv --unit "Film thickness (nm)" --out trial/R03
+python scripts/r_plots.py alluvial references/inputs/composition_paths.csv --unit Channels --out trial/R04
+python scripts/r_plots.py upset references/inputs/upset.csv --unit Particles --out trial/R05
+python scripts/r_plots.py heatmap references/inputs/profile.csv --unit "Pearson r" --width 89 --palette Porcelain --strict-colors --out trial/R06
+```
+
+## 替换数据
+
+- 通用参数包括 `--name`、`--font`、`--width`（89–180 mm）、`--palette` 和 `--strict-colors`。使用 UTF-8 单行记录、互异的列名和简短标签。默认字体优先 Arial，其次 Liberation Sans 或 DejaVu Sans。先确认字形和粗体可用。宽度不够时调整栏宽或分面。Cairo 画幅取最近的整点，两种设备使用同一尺寸，宽高与指定值各差至多约 0.18 mm。
+- 矩阵首列为唯一行名，后接 2–8 列同量纲数值。3–30 行，至少三行完整，空格位用空字段，最多三位小数。`--step` 指定每侧三档的单档宽度，绝对值不超过其三倍。零单独显示。Garnet 负蓝正红并派生浅色，锁原色须用 Porcelain。空间紧时列名转 55°。树的左右排列可能有等价解，跨图核对通过 ID 追踪。
+- 集合表首列 id，后接 3–6 列严格的 0 或 1。可选 Canopy、Estuary。组合塞不下时拆面，避免暗中截掉小组合。
+- 分布表用 id,group,value，连续测量，每个独立单位出现一次，最多六组，每组不超过 250 条。山脊每组至少八条、三个不同值。`--bw` 用测量单位指定。保留有意义的组序，名义分类不默认暗示趋势。
+- 流向表首列为唯一 id 或正整数 count，随后是 2–5 个阶段，2–4 种状态，每行一条完整路径。相同路径加总。至少两条不同路径。若对象在中间失访，应事先明确定义状态与分母。分布和流向都能复用[按名称固定的色表](style-check.md#按名称复用项目配色)。
+- 项目已有合适的 R 包时保留对象和统计定义。网络可按已有节点与边表检查 ggraph/igraph，系统树可按原树检查 ggtree，环形连接可按原始配对权重检查 circlize。它们没有接入上述五个入口。调用前另查已装版本的帮助、对象结构和坐标，保留直接的数量对照。不得用默认配色和标签替代排版复核。
+
+## 交付和复查
+
+[Python 入口](../scripts/r_plots.py)保存数据和配置，核验读数文字、色卡、SVG 与 PDF 字符、画幅和字级。[R 入口](../scripts/r_plots.R)按图型调用库，建图前确定标签、测字、记录版本和数值。新图从 8 pt 辅助读数、约 8.5 pt 刻度、9–9.5 pt 轴名起排。彩色图块检查黑白文字对比。按用户指定栏宽重算空间。
+
+- `data/input.csv` 为去掉 UTF-8 BOM 的输入副本。使用名称表时另存 `data/colors.json`。原输入摘要记录在 `code/options.json`。
+- `code/` 保存所用 R 模块、入口与检查程序。在输出目录用同一组选项运行 `python code/r_plots.py 图型 data/input.csv --unit "原单位" --out rebuild`，带宽、色表、分档等照原值重传。独立修改 R 代码时保留原件，在副本中运行。只重画底图可在副本根目录执行 `Rscript --vanilla code/r_plots.R 图型`，将覆盖副本底图和记录，须再运行完整版以更新交付件。
+- `layers/` 存原始 svglite 和 Cairo 输出。`figures/` 存按绘制次序分组的可编辑 SVG、嵌字 PDF 和 300 dpi PNG。SVG 保留系统字体名称，跨机器传递应提供同款字体的安装说明。
+- `lab-notebook/` 存 plan、readings、rules、style 和 layout。R 图的样式检查核对完整标签及色卡，复杂几何需对照 readings 与原表单独抽查。位置和颜色之外，检查相邻形状、最小字、最窄流带、数值与行序。流带的白边可能在节点下方穿行，有线穿字提示时须核对叠放顺序和实际笔画。最后运行[精修与校样](finishing.md)，重开 SVG 并检查重导结果。

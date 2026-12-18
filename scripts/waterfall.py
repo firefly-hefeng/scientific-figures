@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass
 from decimal import Decimal, localcontext, ROUND_FLOOR, ROUND_CEILING
 from pathlib import Path, PureWindowsPath
 
+from matplotlib.textpath import TextToPath
+
 import studio as S
 import layout_guard
 from palettes import palettes
@@ -101,9 +103,8 @@ def font_width(label, size, bold):
     font = S.mpl.font_manager.get_font(S.mpl.font_manager.findfont(prop))
     if any(not font.get_char_index(ord(c)) for c in label):
         raise ValueError(f'Font cannot display {label!r}. Use labels supported by the local sans font')
-    font.set_size(size, 72)
-    font.set_text(label, 0)
-    return font.get_width_height()[0] / 64 / S.mm
+    # Match vector advances. Screen hinting at 72 dpi distorts small labels.
+    return TextToPath().get_text_width_height_descent(label, prop, False)[0] / S.mm
 
 
 def display(value, width, signed=False, bold=False):
@@ -116,7 +117,7 @@ def display(value, width, signed=False, bold=False):
     for form in forms:
         mark = '' if Decimal(form) == value else '≈'
         label = (mark + prefix + form.lower().replace('e+', 'e')).replace('-', '−')
-        if font_width(label, 7.7, bold) <= width:
+        if font_width(label, S.LABEL, bold) <= width:
             return label
     raise ValueError(f'Rescale the data or reduce the number of rows to fit {value}')
 
@@ -142,7 +143,7 @@ class Artwork:
                     draw(layer)
         return render
 
-    def text(self, key, x, y, label, width, bold=False, ha='center', size=7.7, *, ink=BLACK):
+    def text(self, key, x, y, label, width, bold=False, ha='center', size=S.LABEL, *, ink=BLACK):
         if font_width(label, size, bold) > width:
             raise ValueError(f'Shorten {label!r} or reduce the number of rows')
         if NUMBER.fullmatch(label):
@@ -186,7 +187,7 @@ def plan(steps, unit, palette):
     pitch = (RIGHT - LEFT) / len(steps)
     width = min(pitch * .65, 19)
     available = pitch - 1.8
-    art.text('unit', 2, 5.8, plain(unit), 78, True, 'left', 8)
+    art.text('unit', 2, 5.8, plain(unit), 78, True, 'left', S.HEADING)
     keys = [('Balance', total)]
     for name, ink, sign in [('Increase', plus, 1), ('Decrease', minus, -1)]:
         if any(s.kind == 'change' and s.value * sign > 0 for s in steps):

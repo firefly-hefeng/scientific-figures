@@ -206,4 +206,4 @@ def markCell(p):
             a.plot([x,88.6,90.3],[y,v,v],color=c,lw=w)
         a.plot(x,y,'o',ms=2.15,mfc='black',mec='white',mew=.38)
         text(a,91,v,s,6.6)
-assemble('F3',180,71,[('a',0,0,69,71,ring,markRing),('b',69,0,111,71,epithelium,markCell)],DrawingPanel)
+assemble('F3',180,71,[('a',0,0,69,71,ring,markRing),('b',69,0,111,71,epithelium,markCell)],DrawingPanel,historical=True)

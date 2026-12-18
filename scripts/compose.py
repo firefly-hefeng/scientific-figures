@@ -9,8 +9,8 @@ style()
 ink='#20303B'; slate='#43586B'; teal='#147780'; rust='#B84D30'
 sky='#97D0D2'; peach='#F3AE84'; pale='#E5EFF1'; violet='#675685'
 family=['#DD8356','#439CA7','#9589AF']
-mpl.rcParams.update({'font.size':7,'text.color':ink,'axes.edgecolor':ink,'axes.labelcolor':ink,'xtick.color':ink,'ytick.color':ink,'xtick.major.pad':2,'ytick.major.pad':2,'axes.labelpad':2,'axes.linewidth':.48,'xtick.major.size':2,'ytick.major.size':2})
-def txt(a,x,y,s,size=7,c=ink,b=False,ha='left',**kw):
+mpl.rcParams.update({'font.size':8.5,'text.color':ink,'axes.edgecolor':ink,'axes.labelcolor':ink,'xtick.color':ink,'ytick.color':ink,'xtick.major.pad':2,'ytick.major.pad':2,'axes.labelpad':2,'axes.linewidth':.48,'xtick.major.size':2,'ytick.major.size':2})
+def txt(a,x,y,s,size=8.5,c=ink,b=False,ha='left',**kw):
     return a.text(x,y,s,ha=ha,va='center',color=c,fontsize=size,weight='bold' if b else 'normal',**kw)
 def line(a,x,y,u,v,c=ink,lw=.6,**kw):
     return a.plot([x,u],[y,v],c=c,lw=lw,**kw)
@@ -36,7 +36,7 @@ class Page:
         f(self)
         a=self.layer('Heading')
         txt(a,.8,3,t,10,b=True)
-        txt(a,6.2,3,title,7.6,b=True)
+        txt(a,6.2,3,title,9,b=True)
     def save(self,name):
         export(self.fig,Path('figures')/name)
         plt.close(self.fig)

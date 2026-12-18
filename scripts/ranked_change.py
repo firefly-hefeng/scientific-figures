@@ -94,7 +94,7 @@ def draw(source, name, unit, palette='Estuary'):
         rules['bindings'][key] = binding
         layers[j][int(annotation)].append(fn)
 
-    def text(j, gid, x, y, value, *, ha='left', bold=False, size=7.25):
+    def text(j, gid, x, y, value, *, ha='left', bold=False, size=st.READOUT):
         put(j, True, gid, lambda a: a.text(x, y, value, ha=ha, va='baseline', gid=gid,
             fontsize=size, weight='bold' if bold else 'normal'), at=(x,y), label=value)
 
@@ -115,12 +115,12 @@ def draw(source, name, unit, palette='Estuary'):
     def axes(j, title, tick_list, top, bottom):
         def y(v):
             return bottom - (float(v)-tick_list[0])*(bottom-top)/(tick_list[-1]-tick_list[0])
-        text(j,'measure',left,4.9,title,bold=True,size=7.9)
+        text(j,'measure',left,4.9,title,bold=True,size=st.HEADING)
         line(j,'scale',left,top,left,bottom,.55)
         for k, tick in enumerate(tick_list):
             line(j,f'tick-{k}',left-1,y(tick),left,y(tick))
             label = f'{tick:g}'.replace('-','−')
-            text(j,f'value-{k}',left-2.2,y(tick)+.9,label,ha='right',size=7.)
+            text(j,f'value-{k}',left-2.2,y(tick)+.9,label,ha='right',size=st.READOUT)
         return y
 
     delta = axes(0, 'Relative change (%)',ticks,10.5,59.5)
@@ -135,7 +135,7 @@ def draw(source, name, unit, palette='Estuary'):
             line(0,'key-zero',x,3.95,x+3,3.95,1.3)
         else:
             bar(f'key-{k}',x,2.85,3,2.2,ink,True)
-        text(0,f'key-label-{k}',x+4.5,4.85,f'{label} ({n})',size=7.)
+        text(0,f'key-label-{k}',x+4.5,4.85,f'{label} ({n})',size=st.READOUT)
     dot('key-before',133,3.94,'#FFFFFF',True)
     dot('key-after',156,3.94,after,True)
     text(1,'before',135.3,4.85,'Before')
@@ -153,7 +153,7 @@ def draw(source, name, unit, palette='Estuary'):
         line(1,f'link-{i}',x-1,raw(start),x+1,raw(end),.55)
         dot(f'start-{i}',x-1,raw(start),'#FFFFFF')
         dot(f'end-{i}',x+1,raw(end),after)
-        text(1,f'unit-{i}',x,46.,uid,ha='center',size=7.)
+        text(1,f'unit-{i}',x,46.,uid,ha='center',size=st.READOUT)
 
     def paint(j, ann):
         def render(panel):

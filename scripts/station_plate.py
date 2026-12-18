@@ -92,7 +92,7 @@ class Drawing:
             pts.append((x + a*u - b*v, y + a*v + b*u))
         self.shape(pts, fill, lw, key=key)
 
-    def text(self, x, y, label, key, align='center', size=7.4, bold=False):
+    def text(self, x, y, label, key, align='center', size=S.LABEL, bold=False):
         font_width(label, size, bold)
         if NUMBER.fullmatch(label):
             self.spec['numbers'] += 1
@@ -307,7 +307,7 @@ def flow(a, rows):
         pts = edge + [(x,y+height) for x,y in reversed(edge)]
         a.shape(pts,color,.32,key=key)
     a.layer = 'Energy pool'
-    a.text(6.7,4.4,'Energy (Wh)','unit','left',7.8,True)
+    a.text(6.7,4.4,'Energy (Wh)','unit','left',S.HEADING,True)
     a.text(35,15,fmt(supply),'pool-label',bold=True)
     a.shape([(35,16),(35,21.2)],None,.4)
     a.box(33.8,22,2.4,41,P,.5,'pool')
@@ -322,19 +322,19 @@ def flow(a, rows):
             center = y+h/2
             if not j:
                 ribbon(key,15.3,y,33.8,pool_y,h,INKS[i])
-                a.text(13.8,center-.5,key,key+'-label','right')
-                a.text(13.8,center+3.25,fmt(rows[i].value),key+'-value','right',7.5,True)
+                a.text(13.8,center-1.25,key,key+'-label','right')
+                a.text(13.8,center+3.25,fmt(rows[i].value),key+'-value','right',S.LABEL,True)
             else:
                 ribbon(key,36.2,pool_y,54.6,y,h,INKS[i])
                 a.text(56.1,center+.94,key,key+'-label','left')
-                a.text(80.1,center+.94,fmt(abs(rows[i].value)),key+'-value','right',7.5,True)
+                a.text(80.1,center+.94,fmt(abs(rows[i].value)),key+'-value','right',S.LABEL,True)
             y += h + gap
             pool_y += h
     a.layer = 'Net change'
     a.shape([(2,79),(80,79)],None,.46)
     net = rows[-1].value-rows[0].value
-    a.text(2,83,'Net change (Wh)','net-label','left',7.5)
-    a.text(79.8,83,fmt(net,True),'net-value','right',7.8,True)
+    a.text(2,83,'Net change (Wh)','net-label','left',S.LABEL)
+    a.text(79.8,83,fmt(net,True),'net-value','right',S.HEADING,True)
 
 
 def waterfall(a, rows):
@@ -352,12 +352,12 @@ def waterfall(a, rows):
     for i in range(-15,21,5):
         s([(14.7,y(i)),(15.6,y(i))],None,.47)
         t(13.4,y(i)+.9,fmt(i),f'tick{i}','right')
-    t(6.7,4.4,'Margin (Wh)','unit','left',7.8,True)
+    t(6.7,4.4,'Margin (Wh)','unit','left',S.HEADING,True)
     for i,(word,ink) in enumerate([('Margin',SEA),('Solar',MINT),('Heating',FIRE),
                                    ('Optics',ICE),('Control / standby',SAND),('Uplink',GOLD)]):
         x = [45,65,86,108,126,158][i]
         b(x,2.15,4.1,2.55,ink,.32,'swatch-'+str(i))
-        t(x+5.45,4.38,word,'key-'+str(i),'left',7.2)
+        t(x+5.45,4.38,word,'key-'+str(i),'left',S.READOUT)
     a.layer = 'Step levels'
     for i,row in enumerate(rows):
         x = center(i)
@@ -381,7 +381,7 @@ def waterfall(a, rows):
     a.layer = 'Ledger'
     s([(1.6,59),(178.6,59)],None,.46)
     t(1.6,63,'Change','delta','left')
-    t(1.6,67.8,'Margin','balance','left',7.4,True)
+    t(1.6,67.8,'Margin','balance','left',S.LABEL,True)
 
     # Independently scaled inset. Report actual net levels, no intermediate samples.
     a.layer = 'Standby detail'
@@ -404,7 +404,7 @@ def waterfall(a, rows):
             s([(x-4.8,yy),(x+4.8,yy)],None,.68)
             if j == 2:
                 s([(x-1,yy),(x,yy-1),(x+1,yy),(x,yy+1)],P)
-    t(151.2,43.2,fmt(rows[6].value,True),'standby-delta',size=7.2,bold=True)
+    t(151.2,43.2,fmt(rows[6].value,True),'standby-delta',size=S.READOUT,bold=True)
 
 
 def render(path,name):

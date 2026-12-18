@@ -64,4 +64,4 @@ def hist(p):
         else:a.set_xlabel('Intensity (8-bit)')
         if j==1:a.set_ylabel('Pixels (%)')
         text(a,.05,.71,labels[j],6.8,bold=True,transform=a.transAxes)
-assemble('F2',180,124,[('a',0,0,76.5,73,full,full_marks),('b',76.5,0,76.5,73,enlarged,highlight),('c',153,0,27,73,zoom,ids),('d',0,74,108,50,scan,guide),('e',108,74,72,50,hist,None)])
+assemble('F2',180,124,[('a',0,0,76.5,73,full,full_marks),('b',76.5,0,76.5,73,enlarged,highlight),('c',153,0,27,73,zoom,ids),('d',0,74,108,50,scan,guide),('e',108,74,72,50,hist,None)],historical=True)

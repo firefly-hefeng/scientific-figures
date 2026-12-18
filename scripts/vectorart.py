@@ -96,8 +96,9 @@ class DrawingPanel(Panel):
         plt.close(self.fig)
         self.art.save()
         self.fig=plt.figure(figsize=(self.w/25.4,self.h/25.4))
+        self.fig._historical = self.historical
         if notes:notes(self)
-        text(self.layer('Index'),.65,2.52,t,9.7,bold=True)
+        text(self.layer('Index'),*self.index_at,t,9.7 if self.historical else PANEL,bold=True)
         write(self.fig,self.over)
         join(self.out,self.w,self.h,[(self.raw,0,0,'Artwork'),(self.over,0,0,'Annotations')])
         preview(self.out.with_suffix('.pdf'))

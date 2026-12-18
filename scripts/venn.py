@@ -104,7 +104,7 @@ class Plan:
     def key(self, layer, name):
         return f'item{self.index}_item{layer}_{name}'
 
-    def label(self, name, x, y, value, size=7.5, align='center', bold=False):
+    def label(self, name, x, y, value, size=studio.LABEL, align='center', bold=False):
         value = str(value)
         if style_guard.NUMBER.fullmatch(value):
             self.spec['numbers'] += 1
@@ -163,25 +163,25 @@ def plan(data, palette):
     labels = [(26, 4.2), (58, 4.2), (42, 76.4)] if n == 3 else [(27, 7.6), (57, 7.6)]
     for i, (x, y) in enumerate(labels):
         a.ring(i, CENTERS[n][i], inks[i])
-        a.label(f'name-{i}', x, y, data.names[i], 8, bold=True)
+        a.label(f'name-{i}', x, y, data.names[i], studio.HEADING, bold=True)
     for mask, (x, y) in data.regions.items():
-        a.label('region-'+mask, x, y+.94, data.counts[mask], 8, bold=mask == '1'*n)
+        a.label('region-'+mask, x, y+.94, data.counts[mask], studio.HEADING, bold=mask == '1'*n)
 
-    b.label('union', 7, 4.6, f'Union (n = {data.union})', 8, 'left', True)
+    b.label('union', 7, 4.6, f'Union (n = {data.union})', studio.HEADING, 'left', True)
     for i, ink in enumerate(inks):
         b.bar('Key', f'key-{i}', 44+6.6*i/n, 2.3, 6.6/n, 2.6, ink)
     b.label('single', 52.2, 4.6, 'Exclusive', align='left')
     b.bar('Key', 'key-shared', 72, 2.3, 6.6, 2.6, WHITE)
     b.label('shared', 80.3, 4.6, 'Shared', align='left')
     for x, name in [(11, 'Set'), (46, 'Share of union (%)'), (77, 'Total'), (89, 'Shared')]:
-        b.label('heading-'+str(x), x, 14.7, name, 7.6, bold=True)
+        b.label('heading-'+str(x), x, 14.7, name, studio.LABEL, bold=True)
     for i, y in enumerate([9, 18.3]):
         b.path('Scale', f'rule-{i}', [(1, y), (95, y)], lw=.53)
     for i, record in enumerate(data.summary()):
         y = 27+14.8*i
-        b.label(f'row-{i}', 11, y+.94, record['name'], 7.4, bold=True)
-        b.label(f'total-{i}', 77, y+.94, record['total'], 7.7, bold=True)
-        b.label(f'shared-{i}', 89, y+.94, record['shared'], 7.7)
+        b.label(f'row-{i}', 11, y+.94, record['name'], studio.LABEL, bold=True)
+        b.label(f'total-{i}', 77, y+.94, record['total'], studio.LABEL, bold=True)
+        b.label(f'shared-{i}', 89, y+.94, record['shared'], studio.LABEL)
         x = 24
         for kind, ink in [('exclusive', inks[i]), ('shared', WHITE)]:
             w = 44 * record[kind] / data.union

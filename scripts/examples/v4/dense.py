@@ -135,4 +135,4 @@ items+=[(l,j*39,91,39,37,part(resample,j),None) for j,l in enumerate('ghi')]
 items+=[(l,j*39,128,39,34,part(influence,j),None) for j,l in enumerate('jkl')]
 items+=[(l,j*45,163,45,45,part(regression,j),None) for j,l in enumerate('mno')]
 items+=[('p',135,163,45,45,matrix,None)]
-assemble('F4',180,208,items)
+assemble('F4',180,208,items,historical=True)

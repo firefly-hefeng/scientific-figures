@@ -14,7 +14,7 @@ from statistics import fmean, stdev
 
 import studio as S
 import layout_guard
-from palettes import palettes, tint
+from palettes import group_colors, luminance, palettes, tint
 from waterfall import Artwork, font_width, plain
 
 
@@ -204,19 +204,19 @@ def estimate_label(row, error, digits):
 
 
 def plan(data, series, blocks, unit, palette, width, horizontal, error, interval, estimate_digits=None,
-         edition='detail', strict_colors=False):
+         edition='detail', strict_colors=False, *, mapping=None):
     # 全图与图例共用同一半径。密集的小样本先重排，再考虑分面。
     for radius in (POINT_RADIUS, .62, .56):
         try:
             return _plan(data, series, blocks, unit, palette, width, horizontal, error, interval,
-                         estimate_digits, edition, strict_colors, radius)
+                         estimate_digits, edition, strict_colors, radius, mapping)
         except CrowdedPoints:
             if radius == .56:
                 raise
 
 
 def _plan(data, series, blocks, unit, palette, width, horizontal, error, interval,
-          estimate_digits, edition, strict_colors, radius):
+          estimate_digits, edition, strict_colors, radius, mapping=None):
     if edition not in ('main', 'detail') or type(strict_colors) is not bool:
         raise ValueError('Use --edition main or detail, optionally with --strict-colors')
     main = edition == 'main'
@@ -235,13 +235,43 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         raise ValueError('For lower,upper supply --interval with the interval definition, e.g. "95% CI"')
     if raw and horizontal:
         raise ValueError('Use vertical bars for raw observations')
-    if k > len(ORDERS[palette]):
+    if not mapping and k > len(ORDERS[palette]):
         raise ValueError('Too many series for this palette')
-    shades = [palettes[palette][i] for i in ORDERS[palette]]
-    def column_ink(ink):
+    categories_only = series == ['']
+    if mapping:
+        art.rules['color_key'] = mapping
+        shades = [] if categories_only else [mapping['colors'][s] for s in series]
+    else:
+        shades = [palettes[palette][i] for i in ORDERS[palette]]
+    context = {}
+    if mapping and 'highlight' in mapping and not categories_only:
+        others = [s for s in series if s != mapping['highlight']]
+        if len(others) > 1 and strict_colors:
+            raise ValueError('Several neutral series need different tints. Use a distinct --color-map with strict colours')
+        # Equal grey swatches would leave the legend ambiguous. Reuse the same levels in the key.
+        levels = {1: (60,), 2: (40, 80), 3: (25, 60, 100)}[len(others)]
+        context = dict(zip(others, levels))
+
+    def column_ink(ink, label):
+        if mapping and 'highlight' in mapping:
+            if raw and palette == 'Pollen' and k == 2:
+                return tint(art.rules, ink, 80) if label == mapping['highlight'] else ink
+            if label != mapping['highlight']:
+                part = context.get(label, 60)
+                return ink if part == 100 else tint(art.rules, ink, part)
+            if not raw:
+                return ink
+            if palette == 'Pollen':
+                return tint(art.rules, ink, 80)
         if not main:
             return ink
         return tint(art.rules, ink, (60 if palette == 'Pollen' else 40) if raw else 80)
+
+    def point_ink(ink):
+        # Gold and grey dots can disappear into their own pale bars.
+        if mapping and 'highlight' in mapping and palette == 'Pollen' and not strict_colors:
+            return tint(art.rules, '#000000', 80)
+        return ink
 
     have_groups = bool(next(iter(blocks)))
     ticks = scale(data, symmetric=horizontal)
@@ -281,11 +311,11 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             art.text('sample-label', start+3.2, y, 'Sample', sample_width-4., ha='left')
             start += sample_width
         for i, label in enumerate(labels):
-            if main:
+            if main or context:
                 key_box = [(start, y-2.45), (start+4.6, y-2.45), (start+4.6, y+.45), (start, y+.45)]
-                art.shape('Legend', f'key-{i}', key_box, column_ink(shades[i]), stroke='none')
-                if raw:
-                    sample_ring(art, 'Legend', f'sample-key-{i}', start+2.3, y-1., shades[i], radius)
+                art.shape('Legend', f'key-{i}', key_box, column_ink(shades[i], series[i]), stroke='none')
+                if raw and main:
+                    sample_ring(art, 'Legend', f'sample-key-{i}', start+2.3, y-1., point_ink(shades[i]), radius)
             else:
                 art.box('Legend', f'key-{i}', start+2.3, 4.6, y-2.35, y+.3, shades[i])
             art.text(f'series-{i}', start+6., y, label, sizes[i]-8., ha='left')
@@ -386,11 +416,17 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         center = middle + (delta * spacing if estimates or main else delta * thickness/.91)
         value = r['value']
         at = project(value)
-        ink = shades[1 if signed and value < 0 else j]
-        color = column_ink(ink)
+        if mapping and categories_only:
+            ink = mapping['colors'][r['category']]
+        elif signed and not raw and palette == 'Garnet':
+            # Match the signed matrix: negative blue, positive red. Keep zero black.
+            ink = palettes[palette][4 if value < 0 else 0]
+        else:
+            ink = shades[1 if signed and value < 0 else j]
+        color = column_ink(ink, r['category'] if categories_only else r['series'])
         r.update(key=key, center_mm=center, zero_mm=zero, end_mm=at, width_mm=thickness, fill=color)
         if main and raw:
-            r.update(n=len(r['points']), point_fill=ink)
+            r.update(n=len(r['points']), point_fill=point_ink(ink))
         if raw and (main or radius != POINT_RADIUS):
             r['point_radius_mm'] = radius
         if j == 0:
@@ -435,8 +471,11 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             if not shared_n:
                 art.text(key+'-n', center, height-8.-7*have_groups-extra, f"n={len(r['points'])}", thickness, size=7.05)
         elif horizontal:
+            # Label only on white, and retain explicit signs. Light series inks stay off small type.
+            text_ink = (ink if main and signed and value and 1.05/(luminance(ink)+.05) >= 4.5
+                        else '#000000')
             art.text(key+'-number', tip+1.4*side, center+.95, readout(value), label_pad-2.,
-                     ha='left' if side > 0 else 'right')
+                     ha='left' if side > 0 else 'right', ink=text_ink)
         elif not main or not value:
             art.text(key+'-number', center, tip-1.6 if side > 0 else tip+3.65,
                      fmt(value), min(pitch,thickness/.91)-.3, size=7.2)
@@ -449,19 +488,29 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
 
 
 def render(path, name, unit, *, palette=None, width=None, horizontal=False, error=None, interval=None,
-           estimate_digits=None, edition='detail', strict_colors=False):
+           estimate_digits=None, edition='detail', strict_colors=False, color_map=None, highlight=None):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Choose a simple file stem without path separators')
     source_digest = S.sha(path)
     data, series, blocks = read_bars(path, error)
     if S.sha(path) != source_digest:
         raise ValueError('Input changed during reading. Use a stable copy.')
+    categories_only = series == ['']
+    signed = categories_only and any(r['value'] < 0 for r in data)
+    labels = [r['category'] for r in data] if categories_only else series
+    if categories_only and (signed or error) and (color_map is not None or highlight is not None):
+        raise ValueError('Map named series or nonnegative summary categories only')
+    mapping = group_colors(labels, palette, color_map, highlight)
+    if mapping:
+        palette = mapping['palette']
+    if palette is None and edition == 'main' and not strict_colors and not error:
+        palette = 'Garnet' if signed else 'Canopy' if len(series) >= 3 else 'Estuary'
     palette = palette or ('Pollen' if error else 'Estuary')
-    if palette not in ORDERS or width not in (None, 89, 180):
+    if (not mapping and palette not in ORDERS) or width not in (None, 89, 180):
         raise ValueError('Use a supported palette and an 89 or 180 mm width')
     S.defaults()
     art, w, h, ticks, tiny = plan(data, series, blocks, unit, palette, width, horizontal, error,
-                                  interval, estimate_digits, edition, strict_colors)
+                                  interval, estimate_digits, edition, strict_colors, mapping=mapping)
     panel = ('', 0, 0, w, h, art.paint(0), art.paint(1))
     report = S.assemble_checked(name,w,h,[panel],rules=art.rules)
     pdf = Path('figures')/(name+'.pdf')
@@ -472,6 +521,8 @@ def render(path, name, unit, *, palette=None, width=None, horizontal=False, erro
                  figures={ext:S.sha(pdf.with_suffix('.'+ext)) for ext in ('pdf','svg','png')})
     if estimate_digits is not None:
         audit['estimate_digits'] = estimate_digits
+    if mapping:
+        audit['color_key'] = mapping
     if edition == 'main' or strict_colors:
         audit.update(edition=edition, strict_colors=strict_colors, tints=art.rules.get('tints', {}))
     for suffix, obj in [('layout',layout), ('bars',audit)]:
@@ -489,7 +540,9 @@ def main():
     parser.add_argument('csv', type=Path)
     parser.add_argument('--name', default='bars')
     parser.add_argument('--unit', required=True)
-    parser.add_argument('--palette', choices=ORDERS)
+    parser.add_argument('--palette', choices=palettes)
+    parser.add_argument('--color-map', type=Path, help='Bind series or unsigned categories to original swatches')
+    parser.add_argument('--highlight', help='Keep only this series or unsigned category in the accent colour')
     parser.add_argument('--width', type=int, choices=(89,180))
     parser.add_argument('--horizontal',action='store_true')
     parser.add_argument('--edition', choices=('main', 'detail'), default='detail',

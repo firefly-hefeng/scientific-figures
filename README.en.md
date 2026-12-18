@@ -124,6 +124,8 @@ For one plate, replace `all` with `quant`, `microscopy`, `tissue` or `dense`. Ch
 | `code/` · `data/` | Run-specific scripts, inputs and derived tables |
 | `lab-notebook/` | Millimetre coordinates, file hashes and previews |
 
+Create a [named colour key](references/style-check.md#按名称复用项目配色) with `python scripts/palettes.py --palette Garnet --labels Laminar Mixed Turbulent --out states.json`. Reuse `--color-map states.json` for bars, compositions and distributions. For a single named comparison, bars and distributions also accept `--highlight`. Try `--ordered` for ordered distributions or `--palette Garnet` for signed matrices. [Proof reports](references/finishing.md) flag weak text contrast and similar fills for review.
+
 Explore the [production notes in Chinese](references/production.md), [eight palettes](references/palettes.png) and [assembly code](scripts/studio.py).
 
 ### Check a new figure

@@ -14,6 +14,7 @@ INPUTS = SCRIPTS.parent / 'references' / 'inputs'
 sys.path.insert(0, str(SCRIPTS))
 import bars
 import style_guard
+from palettes import group_colors, propose
 
 
 class BarTests(unittest.TestCase):
@@ -265,6 +266,81 @@ class BarTests(unittest.TestCase):
         self.assertNotIn('item0_item0_bar-1-0', marks)
         with self.assertRaises(ValueError):
             bars.render(path, 'Bad', 'Change', edition='other')
+
+    def test_named_palette_and_filtered_groups(self):
+        path = Path('key.json')
+        labels = ['Batch C', 'Batch B', 'Batch A']
+        key = propose('Canopy', labels)
+        self.assertEqual(len(set(key['colors'].values())), 3)
+        self.assertEqual(key, propose('Canopy', labels))
+        path.write_text(json.dumps(key), 'utf-8-sig')
+        bars.render(INPUTS/'bars_grouped.csv', 'Grouped', 'Yield (%)', color_map=path,
+                    edition='main', strict_colors=True)
+        audit = self.audit('Grouped')
+        self.assertEqual(audit['color_key']['colors'], key['colors'])
+        self.assertEqual(audit['color_key']['sha256'], bars.S.sha(path))
+        self.assertTrue(all(row['fill'] == key['colors'][row['series']] for row in audit['rows']))
+        subset = self.sample('category,value\nBatch B,17\nBatch A,30')
+        bars.render(subset, 'Subset', 'Count', color_map=path, edition='main', strict_colors=True)
+        self.assertEqual([row['fill'] for row in self.audit('Subset')['rows']],
+                         [key['colors']['Batch B'], key['colors']['Batch A']])
+
+    def test_reject_ambiguous_keys_and_repeated_highlight_legend(self):
+        key = Path('key.json')
+        for table in ('{"A":"#257D8B","A":"#ED8D5A"}', '{"A":"#257D8B","B":"#257d8b"}',
+                      '{"A":"#8D2F25"}', '{"Z":"#257D8B"}', '{"A":"#A8CBD1"}'):
+            key.write_text('{"palette":"Estuary","colors":'+table+'}', 'utf8')
+            with self.assertRaises(ValueError):
+                group_colors(['A'], color_map=key)
+        with self.assertRaises(ValueError):
+            group_colors(['A','B'], color_map=key, highlight='A')
+        with self.assertRaises(ValueError):
+            bars.render(INPUTS/'bars_signed.csv', 'Test', 'Change', highlight='Delay')
+        with self.assertRaises(ValueError):
+            bars.render(INPUTS/'bars_grouped.csv', 'Test', 'Yield', highlight='Batch A', strict_colors=True)
+        with self.assertRaises(ValueError):
+            propose('Garnet', ['A','A'])
+        with self.assertRaises(ValueError):
+            propose('Pollen', ['A','B','C','D'])
+
+    def test_flow_checks_ribbon_against_other_nodes_without_mixing_cards(self):
+        from palettes import _candidate
+        names = ['Laminar', 'Mixed', 'Turbulent']
+        key = propose(None, names, flow=True)
+        self.assertEqual(list(key['colors']), names)
+        score, same_card = _candidate(key['palette'], names, False, True)
+        self.assertEqual(key, same_card)
+        self.assertGreater(score[0], _candidate('Estuary', names, False, True)[0][0])
+        self.assertEqual(propose('Estuary', names, flow=True)['palette'], 'Estuary')
+        with self.assertRaises(ValueError):
+            propose(None, names)
+        with self.assertRaises(ValueError):
+            propose(None, names+['a', 'b'], flow=True)
+
+    def test_highlight_legend_and_signed_value_ink(self):
+        bars.render(INPUTS/'bars_grouped.csv', 'Highlight', 'Yield (%)', edition='main', highlight='Batch B')
+        data = self.audit('Highlight')
+        rules = json.loads(Path('lab-notebook/rules/Highlight.json').read_text('utf8'))
+        fills = [rules['appearance'][f'item0_item0_key-{i}']['fill'] for i in range(3)]
+        self.assertEqual(len(set(fills)),3)
+        self.assertEqual(fills[1], '#3E608D')
+        self.assertEqual([r['fill'] for r in data['rows']], fills*9)
+        bars.render(INPUTS/'sorption.csv', 'Gold', 'Unit', edition='main', error='sd',
+                    palette='Pollen', highlight='Rinsed')
+        gold = self.audit('Gold')
+        self.assertEqual({r['point_fill'] for r in gold['rows']}, {'#333333'})
+        self.assertEqual(gold['tints']['#333333'], ['#000000', 80])
+        self.assertEqual(len({r['fill'] for r in gold['rows']}), 2)
+        bars.render(INPUTS/'bars_signed.csv', 'Signed', 'Change', edition='main', horizontal=True)
+        rules = json.loads(Path('lab-notebook/rules/Signed.json').read_text('utf8'))
+        for row in self.audit('Signed')['rows']:
+            tag = 'item0_item1_'+row['key']+'-number'
+            v = row['value']
+            self.assertEqual(rules['appearance'][tag].get('fill'), '#3E608D' if v<0 else '#8D2F25' if v else None)
+        bars.render(INPUTS/'bars_signed.csv', 'Detail', 'Change', horizontal=True, palette='Garnet')
+        for row in self.audit('Detail')['rows']:
+            if row['value']:
+                self.assertEqual(row['fill'], '#3E608D' if row['value']<0 else '#8D2F25')
 
     def test_invalid_inputs(self):
         for raw in ('category,value\nA,2\nA,3', 'category,value\nA,NaN', 'category,value\nA,',

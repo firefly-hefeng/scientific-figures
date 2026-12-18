@@ -12,6 +12,35 @@
 
 没有登记的颜色仍会报错。使用 `--strict-colors` 或规则 `strict_colors: true` 时不接受任何派生色。即便指定原色，也要复看灰度、浅色边界和相邻小标记。无描边的闭合面登记 `stroke: "none"`，检查时也会查找上层继承的描边。
 
+## 按名称复用项目配色
+
+以多阶段流向和占比图为例。先把所有阶段出现的状态名列全。以下命令在项目目录运行，同名颜色文件已存在时拒绝覆盖。
+
+```sh
+python /path/to/skill/scripts/palettes.py --palette Garnet --labels Laminar Mixed Turbulent --out states.json
+python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --name P --unit Channels --mode percent --edition main --color-map states.json
+python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --name F --unit Channels --mode flow --edition main --color-map states.json
+```
+
+[palettes.py](../scripts/palettes.py) 从指定单卡的全部不重复排列中提出一版供试印的配色，按输入顺序看相邻关系。原色、80% 填色和 60% 流带分别在彩色与灰度下比较。已安装 colorspacious 时可在第一条命令加 `--cvd`，把两种色觉模拟一同纳入。每对色以三个 sRGB 通道中最大的绝对差作为筛查值，先最大化所有视图中最难区分的一对，再提高相邻色差和整体间隔。平局按卡内顺序取第一组。它没有看到你的实际叠加、字号和面积，不能代替渲染。序列和有方向的数值使用专用色阶。
+
+流图的浅色带直接接触其他状态的深色节点。用 `python /path/to/skill/scripts/palettes.py --flow --labels Laminar Mixed Turbulent --out flow.json` 额外比较 60% 来源色与 100% 目标色，两个方向都查。未指定卡时只在这一步比较有足够颜色的分类卡，跳过有序的 Bathymetry，最后仍只选一张。支持 2–4 个状态，允许搭配 `--cvd` 或指定 `--palette`。已有约定时复用原表，不能为单幅图擅自调换既有色义。
+
+也可以手工给出完整的 UTF-8 文件，例如
+
+```json
+{"palette":"Garnet","colors":{"Laminar":"#4E1945","Mixed":"#8CBF87","Turbulent":"#3E608D"}}
+```
+
+名称须与数据完全一致。可以提供本图没有出现的组，以便筛选时仍沿用原表。禁止重复键、重色、混卡或缺组。显式传入的 `--palette` 必须与表内相同。画前规则和读数记录中的 `color_key` 保存原色映射及输入文件 SHA-256。保存原文件，后续图不要重新生成映射。主图不同角色仍可使用登记过的白底浅色。全图必须逐色完全相同时加 `--strict-colors`。
+
+### 看数据任务再决定谁用色
+
+- 同等类别在多图中复用原色。颜色可以换成更易分辨的一组，前提是所有相关面、图例和读数同时更新。
+- 明确要追踪某组才加 `--highlight`，用组名、固定顺序和明暗共同定位。不要根据最大值或显著性事后推断对照组。该选项与固定映射互斥。
+- 有顺序的数据检查明度是否沿序变化。正负比较保留共同基点和正负号，相反方向可以具有接近的灰度。热图缺失值另加符号。局部深色底上的数字按实际底色从黑白中择取亮度对比较高的一种。
+- 白底细字先用黑色，带色的端值用相对亮度对比 4.5 作为本项目的试排线。大面积底色、小点、边框和文字各自看接触的背景。换黑白字时 `--recolor-of` 会报告黑白结构差异，须在两张图分别核实各自的 `appearance`、位置与文字清单。
+
 ## 清单示例
 
 下面是一张两轴、三刻度、一个样本量标签的示例。labels 记录完整字符串与次数，numbers 是所有纯数字文本的总次数，建议同时给出 numeric_values 逐值校验。Unicode 负号与连字符分别匹配。

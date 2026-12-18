@@ -25,7 +25,7 @@
 
 本skill涵盖了图表设计、绘制和组图拼接的完整工作流，可以接入科研/汇报/展示等场景制图的任一阶段，并通过学习顶尖期刊中代表性图表绘制特点和工作流，达到发表级的美观程度和质量。同时产出矢量可编辑图表，可以便捷衔接后续改进和优化。
 
-**科学配色**　从提取自alphafold等顶级刊物代表性图表 [8 组色板](references/palettes.png) 中选色，同一组别跨图同色。连续量用顺序色阶，相对基线的增减用发散色阶。<br>
+**科学配色**　从参考图整理的 [8 组色板](references/palettes.png) 中选色，用[名称配色表](references/style-check.md#按名称复用项目配色)让同一组别跨图同色。有序水平按明度排列，正负变化围绕零点分色。<br>
 **分层绘图**　用代码从原始数据绘制散点、置信带和边缘分布。插画的轮廓、纹理与标注可分别编辑。<br>
 **精细拼版**　按毫米定位子图，逐行对齐热图、山脊图和森林图等数据驱动型子图。跨行、跨列组合时保留坐标范围与色阶。解决agent机械分区排版问题。<br>
 **风格控制**  固定了来自顶级刊物代表性图表的隐性经验，比如极少图注、淡黑色细线勾线、子图的二次面板扩充、可视化素材与固定统计图表的拼接。
@@ -139,6 +139,8 @@ python scripts/render.py all --out build
 | `layers/` | 代码直接导出的底图和独立透明标注层 |
 | `code/` · `data/` | 本次运行使用的脚本、原始输入与派生数据 |
 | `lab-notebook/` | 毫米坐标、文件校验值和组图预览 |
+
+用 `python scripts/palettes.py --palette Garnet --labels Laminar Mixed Turbulent --out states.json` 生成类别配色建议。柱图、组成和分布脚本可复用 `--color-map states.json`。若只强调指定组，柱图或分布图可单独用 `--highlight`。有序分布用 `--ordered`，正负矩阵可选 `--palette Garnet`。查看[校样报告](references/finishing.md)中的文字对比与近色提示。
 
 更多细节见 [绘图与验收方法](references/production.md)、[八组配色](references/palettes.png) 和 [拼版程序](scripts/studio.py)。
 

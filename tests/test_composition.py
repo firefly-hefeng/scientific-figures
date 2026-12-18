@@ -86,6 +86,20 @@ class CompositionTests(unittest.TestCase):
     def number(self, name):
         return self.elements['item0_item1_'+name].find('{*}text').text
 
+    def test_named_flow_and_percent_keep_origin_and_contrast(self):
+        colors = {'Turbulent':'#3E608D', 'Laminar':'#4E1945', 'Mixed':'#8CBF87'}
+        key = Path('ink.json')
+        key.write_text(json.dumps(dict(palette='Garnet', colors=colors)), 'utf8')
+        for mode in ('flow','percent'):
+            self.draw(EXAMPLES/'composition_paths.csv', mode, edition='main', color_map=key)
+            self.assertEqual(self.record['inks'], [colors[s] for s in self.record['states']])
+            rules = json.loads(Path('lab-notebook/rules/Sample.json').read_text('utf8'))
+            role = 'count-0-0' if mode == 'flow' else 'g0-s0-pct'
+            self.assertEqual(rules['appearance']['item0_item1_'+role]['fill'], '#FFFFFF')
+            self.assertEqual(self.record['color_key']['sha256'], C.S.sha(key))
+        with self.assertRaises(ValueError):
+            C.render(EXAMPLES/'composition_paths.csv', 'Conflict', 'flow', palette='Estuary', color_map=key)
+
     def test_lilac_stack_and_legend_use_the_same_print_tones(self):
         self.draw(EXAMPLES/'composition_counts.csv', 'count', edition='main', palette='Lilac')
         self.assertIn(['#B7B7EB', 60], self.record['tints'].values())

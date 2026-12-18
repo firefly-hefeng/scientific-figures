@@ -12,7 +12,7 @@ from matplotlib.ticker import MaxNLocator
 import layout_guard
 import studio as S
 from paired_plate import Marks
-from palettes import palettes, tint
+from palettes import group_colors, luminance, palettes, tint
 from waterfall import font_width
 
 
@@ -177,8 +177,8 @@ def histogram(a, key, x, base, edges, row, info):
             a.label(key+'max', left-2, base-11.5, peak, 'right', size=7.)
 
 
-def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcelain',
-           edition='detail', strict_colors=False):
+def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
+           edition='detail', strict_colors=False, color_map=None, highlight=None, ordered=False):
     if edition not in ('detail', 'main'):
         raise ValueError('Use main or detail')
     main = edition == 'main'
@@ -216,12 +216,28 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
         raise ValueError('Rescale the measurements before plotting')
     z0, z1 = map(float, ticks[[0, -1]])
     n = len(samples)
-    if palette not in palettes or n > len(palettes[palette]):
+    if ordered and (color_map is not None or highlight is not None or n < 2):
+        raise ValueError('Use --ordered for two or more ordered groups without a map or highlight')
+    mapping = group_colors(list(groups), palette, color_map, highlight)
+    if mapping:
+        palette = mapping['palette']
+    elif palette is None:
+        palette = 'Bathymetry' if ordered else 'Porcelain'
+    if not mapping and (palette not in palettes or n > len(palettes[palette])):
         raise ValueError('Choose a palette with a distinct swatch for each group')
     card = palette
     spec = dict(palette=card, strict_colors=strict_colors, labels=Counter(), numbers=0, numeric_values=[],
                 bindings={}, appearance={}, images=[])
-    inks = [palettes[card][k] for k in np.rint(np.linspace(len(palettes[card])-1, 0, n)).astype(int)]
+    if mapping:
+        inks = [mapping['colors'][name] for name in groups]
+    else:
+        inks = [palettes[card][k] for k in np.rint(np.linspace(len(palettes[card])-1, 0, n)).astype(int)]
+    if ordered:
+        if card != 'Bathymetry' or any(luminance(x) <= luminance(y) for x,y in zip(inks, inks[1:])):
+            raise ValueError('Use Bathymetry for an ordered sequence from light to dark')
+        mapping = dict(palette=card, ordered=list(groups), colors=dict(zip(groups, inks)))
+    if mapping:
+        spec['color_key'] = mapping
     pitch = (dict(ridge=10.1, rain=21., hist=16.5) if main else
              dict(ridge=15.7, rain=26.5, hist=18.5))[view]
     top = 8. if main else 11.
@@ -237,6 +253,8 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
     panels = [a]
     info = dict(view=view, unit=unit, palette=card, edition=edition, strict_colors=strict_colors,
                 range=[z0, z1], bandwidth=bw, limits=limits, groups=[])
+    if mapping:
+        info['color_key'] = mapping
     if view == 'hist':
         edges = np.linspace(z0, z1, bins+1)
         counts = [np.histogram(z, bins=edges)[0] for z in samples]
@@ -317,7 +335,7 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette='Porcela
         row = dict(label=g, n=len(z), color=color, quartiles=[float(q1), float(med), float(q3)])
         info['groups'].append(row)
         inset = 8.5 if main and view == 'hist' else 2.7
-        a.label(key+'name', left-inset, mid, g, 'right', True, 7.6)
+        a.label(key+'name', left-inset, mid, g, 'right', highlight is None or highlight == g, 7.6)
         if main and not side:
             a.label(key+'n', 174, mid, len(z), 'center', size=7.5)
         elif not side:
@@ -398,8 +416,14 @@ if __name__ == '__main__':
     cli.add_argument('--bw', type=float)
     cli.add_argument('--limits', nargs=2, type=float)
     cli.add_argument('--bins', type=int)
-    cli.add_argument('--palette', choices=palettes, default='Porcelain')
+    cli.add_argument('--palette', choices=palettes)
+    cli.add_argument('--color-map', type=Path, help='Project JSON mapping exact group names to card swatches')
+    cli.add_argument('--highlight', help='Emphasize one named group against neutral groups')
+    cli.add_argument('--ordered', action='store_true', help='Use light to dark in first-occurrence order')
     cli.add_argument('--edition', choices=('main', 'detail'), default='detail')
     cli.add_argument('--strict-colors', action='store_true')
     cli.add_argument('--name', default='Distribution')
-    print(render(**vars(cli.parse_args()))['bindings'], 'verified')
+    try:
+        print(render(**vars(cli.parse_args()))['bindings'], 'verified')
+    except (ValueError, OSError, csv.Error) as exc:
+        cli.error(str(exc))

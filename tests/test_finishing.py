@@ -1,5 +1,7 @@
 """Regression controls for semantic color, recoloring, strokes, and proofs."""
 import copy
+from importlib.util import find_spec
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -89,7 +91,77 @@ class Finishing(unittest.TestCase):
             info = render(f, root / 'proof')
             self.assertEqual(info['width_px'], 144)
             self.assertEqual(set(info['proofs']), {'color', 'gray'})
+            self.assertEqual(info['advice']['text']['checked_glyphs'], 0)
+            self.assertEqual(info['advice']['fills']['colors'], [])
             self.assertEqual(original, f.read_bytes())
+
+    def test_contrast_samples_rotated_page_and_rejects_ambiguous_background(self):
+        with tempfile.TemporaryDirectory() as directory, pdf.open() as doc:
+            root = Path(directory)
+            p = doc.new_page(width=180, height=100)
+            p.draw_rect((5, 5, 100, 28), color=None, fill=(.2, .2, .2))
+            p.insert_text((10, 20), 'bad', color=(0, 0, 0))
+            p.insert_text((55, 20), 'ok', color=(1, 1, 1))
+            p.insert_text((15, 50), 'ok', color=(0, 0, 0))
+            p.insert_text((55, 50), 'hidden', color=(1, 1, 1), render_mode=3)
+            # One large letter over two equal-sized patches has no dominant background.
+            p.draw_rect((5, 60, 10+pdf.get_text_length('M', fontsize=20)/2, 95),
+                        color=None, fill=(.1, .2, .3))
+            p.insert_text((10, 81), 'M', fontsize=20)
+            p.insert_text((50, 81), 'X', color=(.1, .1, .1))
+            p.draw_rect((40, 60, 100, 90), fill=(.2, .2, .2))
+            p.set_rotation(90)
+            source = root / 'contrast.pdf'
+            doc.save(source)
+            info = render(source, root / 'proof', dpi=48)
+            check = info['advice']['text']
+            self.assertEqual(check['checked_glyphs'], 7)
+            self.assertEqual(check['uncertain_glyphs'], 2)
+            self.assertEqual(check['low_contrast_spans'], 1)
+            example, = check['examples']
+            self.assertEqual((example['ink'], example['background']), ('#000000', '#333333'))
+            self.assertAlmostEqual(example['ratio'], 1.66, places=2)
+            self.assertEqual(json.loads((root/'proof/contrast-proof.json').read_text('utf8')), info)
+            self.assertEqual(render(source, root/'proof', dpi=180)['advice'], info['advice'])
+
+    def test_ink_pairs_exclude_outlines_tiny_marks_and_hidden_fills(self):
+        with tempfile.TemporaryDirectory() as directory, pdf.open() as doc:
+            root = Path(directory)
+            p = doc.new_page(width=160, height=68)
+            p.draw_rect((5, 5, 64, 50), fill=(1, 0, 0))
+            p.draw_rect((73, 5, 132, 50), fill=(0, 150/255, 0))
+            p.draw_rect((138, 5, 156, 50), fill=(0, 1, 1))
+            p.draw_rect((138, 5, 156, 50), fill=(1, 1, 1))
+            p.draw_line((3, 55), (145, 55), color=(0, 0, 1), width=1)
+            for x in range(4, 148, 4):
+                p.draw_circle((x, 61), 1, fill=(1, 0, 1), color=None)
+            source = root/'pair.pdf'
+            doc.save(source)
+            original = source.read_bytes()
+            fills = render(source, root/'proof')['advice']['fills']
+            pair = {'#FF0000', '#009600'}
+            self.assertEqual(set(fills['colors']), pair)
+            self.assertEqual(set(fills['pairs']), {'gray'})
+            self.assertEqual(fills['pairs']['gray']['near_pairs'], 1)
+            example, = fills['pairs']['gray']['closest']
+            self.assertEqual(set(example['colors']), pair)
+            self.assertLessEqual(example['max_channel_gap'], 3)
+            self.assertEqual(original, source.read_bytes())
+
+    @unittest.skipUnless(find_spec('colorspacious'), 'Optional CVD proof package')
+    def test_ink_pairs_cover_requested_simulations(self):
+        with tempfile.TemporaryDirectory() as directory, pdf.open() as doc:
+            root = Path(directory)
+            p = doc.new_page(width=100, height=46)
+            p.draw_rect((2, 2, 37, 44), fill=(0, 0, 1))
+            p.draw_rect((45, 2, 80, 44), fill=(1, 1, 0))
+            source = root/'cvd.pdf'
+            doc.save(source)
+            info = render(source, root/'proof', cvd=True)
+            pairs = info['advice']['fills']['pairs']
+            self.assertEqual(set(pairs), {'gray', 'protanomaly', 'deuteranomaly'})
+            self.assertTrue(all(result['near_pairs'] == 0 for result in pairs.values()))
+            self.assertEqual(set(info['proofs']), set(pairs) | {'color'})
 
 
 if __name__ == '__main__':

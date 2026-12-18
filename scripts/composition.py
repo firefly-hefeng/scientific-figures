@@ -16,7 +16,7 @@ import re
 
 import studio as S
 import layout_guard
-from palettes import palettes, tint
+from palettes import foreground, luminance, named_colors, palettes, tint
 from waterfall import Artwork, font_width, plain
 
 WIDTH = 180
@@ -130,7 +130,7 @@ def count_summary(art, data, inks, left, step, bw, base, scale):
     # The five original Lilac tones have very similar grayscale luminance.
     # Separate their lightness in the stack and its key, keeping small readouts at full ink.
     fills = list(inks)
-    if art.rules['palette'] == 'Lilac':
+    if art.rules['palette'] == 'Lilac' and 'color_key' not in art.rules:
         for i, part in ((0, 60), (2, 40)):
             if i < len(fills):
                 fills[i] = tint(art.rules, inks[i], part)
@@ -168,8 +168,10 @@ def count_summary(art, data, inks, left, step, bw, base, scale):
             art.text(key+'-share', label_x, row+.86, percent(n, total), readout,
                      ha='right', size=7.35)
             if track and not art.rules.get('strict_colors'):
+                # A single pale track must recede even behind the lightest mapped state.
+                track_ink = max(inks, key=luminance) if 'color_key' in art.rules else inks[i]
                 block(art, 'Share scale', key+'-track', x+.65, track,
-                      row-.52, row+.52, tint(art.rules, inks[i], 25))
+                      row-.52, row+.52, tint(art.rules, track_ink, 25))
             if n and track:
                 block(art, 'Share', key+'-bar', x+.65,
                       track*n/total, row-.7, row+.7, inks[i])
@@ -215,7 +217,7 @@ def absolute(art, data, inks, unit, main=False):
             if n:
                 art.box('Counts', key, x, bw, y-dy, y, inks[i])
                 if not external:
-                    art.text(key+'-n', x, y-dy/2+.84, str(n), bw-1, size=7.2)
+                    art.text(key+'-n', x, y-dy/2+.84, str(n), bw-1, size=7.2, ink=foreground(inks[i]))
             y -= dy
             row = base + 13 + (len(data.states)-1-i) * 7.6
             art.text(key+('-n' if external else '-share'), x, row,
@@ -294,7 +296,8 @@ def percent_summary(art, data, inks, unit, left):
                               lw=.65, stroke='#FFFFFF')
                 previous = width
             art.text(key+'-pct', centres[i] if external else x+width/2, y+1.16,
-                     labels[j][i], widths[i]-1 if external else width-1, size=7.8)
+                     labels[j][i], widths[i]-1 if external else width-1, size=7.8,
+                     ink='#000000' if external else foreground(inks[i]))
             x += width
     return axis+step*len(data.groups)+1.4, dict(full_width_mm=full,
         shared_denominator=paths, external_percentages=external)
@@ -338,7 +341,7 @@ def relative(art, data, inks, unit, main=False):
                 art.box('Shares', key, x+width/2, width, y-height/2, y+height/2, inks[i])
                 s = percent(n, total)
                 if font_width(s, 7.4, False) < width-1.4:
-                    art.text(key+'-pct', x+width/2, y+.89, s, width-1, size=7.4)
+                    art.text(key+'-pct', x+width/2, y+.89, s, width-1, size=7.4, ink=foreground(inks[i]))
             x += width
             cx = end + 5 + sum(columns[:i]) + columns[i]/2
             art.text(key+'-n', cx, y+.91, str(n), columns[i]-1, size=7.6)
@@ -432,7 +435,8 @@ def transitions(art, data, inks, unit, main=False, rates=False):
                     block(art, 'Nodes', f'node-{j}-{i}', x-node_w/2, node_w, offset, offset+h, inks[i])
                 else:
                     art.box('Nodes', f'node-{j}-{i}', x, node_w, offset, offset+h, inks[i])
-            art.text(f'count-{j}-{i}', x, cy+.9, str(value), node_w-1, True, size=7.65)
+            art.text(f'count-{j}-{i}', x, cy+.9, str(value), node_w-1, True, size=7.65,
+                     ink=foreground(inks[i]) if value else '#000000')
             offset += h+gap
         origins.append(bases)
     bands = []
@@ -506,12 +510,13 @@ def transitions(art, data, inks, unit, main=False, rates=False):
 MODES = {'count': absolute, 'percent': relative, 'flow': transitions}
 
 
-def render(source, name, mode, unit='Units', palette=None, edition=None, strict_colors=False):
+def render(source, name, mode, unit='Units', palette=None, edition=None, strict_colors=False, color_map=None):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Choose a plain output stem')
     data = read_data(source)
-    palette = palette or ('Porcelain' if len(data.states) == 6 else 'Estuary')
-    if len(data.states) > len(SWATCHES[palette]):
+    mapping = named_colors(color_map, data.states, palette) if color_map is not None else None
+    palette = mapping['palette'] if mapping else palette or ('Porcelain' if len(data.states) == 6 else 'Estuary')
+    if not mapping and (palette not in SWATCHES or len(data.states) > len(SWATCHES[palette])):
         raise ValueError('Use Porcelain for six states')
     if edition not in (None, 'main', 'detail'):
         raise ValueError('Choose main or detail')
@@ -519,7 +524,11 @@ def render(source, name, mode, unit='Units', palette=None, edition=None, strict_
     art = Artwork(palette)
     if strict_colors:
         art.rules['strict_colors'] = True
-    inks = [palettes[palette][i] for i in SWATCHES[palette][:len(data.states)]]
+    if mapping:
+        art.rules['color_key'] = mapping
+        inks = [mapping['colors'][name] for name in data.states]
+    else:
+        inks = [palettes[palette][i] for i in SWATCHES[palette][:len(data.states)]]
     # Omitted edition reproduces the original flow with conditional row strips.
     options = dict(main=edition == 'main')
     if mode == 'flow':
@@ -536,6 +545,8 @@ def render(source, name, mode, unit='Units', palette=None, edition=None, strict_
                   design=design, source_sha256=S.sha(source), script_sha256=S.sha(__file__),
                   figure_sha256={ext: S.sha(pdf.with_suffix(ext)) for ext in ['.pdf', '.svg', '.png']},
                   matplotlib=S.mpl.__version__)
+    if mapping:
+        record['color_key'] = mapping
     for tag, payload in [('layout', layout), ('composition', record)]:
         (Path('lab-notebook')/f'{name}-{tag}.json').write_text(
             json.dumps(payload, indent=2, ensure_ascii=False)+'\n', encoding='utf8')
@@ -550,14 +561,15 @@ if __name__ == '__main__':
     cli.add_argument('--name', required=True)
     cli.add_argument('--mode', choices=MODES, required=True)
     cli.add_argument('--unit', default='Units')
-    cli.add_argument('--palette', choices=SWATCHES)
+    cli.add_argument('--palette', choices=palettes)
+    cli.add_argument('--color-map', type=Path, help='Project JSON mapping state names to card swatches')
     cli.add_argument('--edition', choices=('main', 'detail'),
                      help='Use main for a compact readout, detail for annotations, omit for legacy output')
     cli.add_argument('--strict-colors', action='store_true', help='Use only the original palette and black/white')
     args = cli.parse_args()
     try:
         result = render(args.csv, args.name, args.mode, args.unit, args.palette,
-                        args.edition, args.strict_colors)
+                        args.edition, args.strict_colors, args.color_map)
     except (ValueError, OSError, csv.Error) as exc:
         cli.error(str(exc))
     print(args.name, 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])

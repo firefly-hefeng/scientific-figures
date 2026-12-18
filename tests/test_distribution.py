@@ -1,4 +1,5 @@
 import math
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -7,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import distribution as D
+from palettes import luminance
 
 
 class DistributionTests(unittest.TestCase):
@@ -16,6 +18,36 @@ class DistributionTests(unittest.TestCase):
         cls.groups = D.data(ROOT / 'references/inputs/deviation.csv')
         cls.film = D.data(ROOT / 'references/inputs/film.csv')
         cls.edge = {'A': list(enumerate([-2., -1., -1., 0., 0., 1., 1., 2.]))}
+
+    def test_explicit_order_and_named_selection(self):
+        _, _, spec, info = D.layout(self.groups, 'nm', 'hist', ordered=True, strict_colors=True)
+        self.assertEqual(spec['color_key']['ordered'], list(self.groups))
+        values = [luminance(row['color']) for row in info['groups']]
+        self.assertTrue(all(u>v for u,v in zip(values, values[1:])))
+        with tempfile.TemporaryDirectory() as temp:
+            key = Path(temp)/'key.json'
+            key.write_text(json.dumps(dict(palette=spec['palette'], colors=spec['color_key']['colors'])), 'utf8')
+            rev = dict(list(self.groups.items())[::-2])
+            output = D.layout(rev, 'nm', 'hist', color_map=key)[3]
+            self.assertEqual([row['color'] for row in output['groups']],
+                             [row['color'] for row in info['groups']][::-2])
+        for opts in [dict(ordered=True, palette='Lilac'), dict(ordered=True, highlight='Batch A'),
+                     dict(highlight='Missing')]:
+            with self.assertRaises(ValueError):
+                D.layout(self.groups, 'nm', 'hist', **opts)
+
+    def test_highlight_preserves_observations(self):
+        before = D.layout(self.film, 'nm', 'rain', 2, edition='main')
+        after = D.layout(self.film, 'nm', 'rain', 2, edition='main', highlight='Film D')
+        old, new = before[2]['bindings'], after[2]['bindings']
+        self.assertEqual(old.keys(), new.keys())
+        for key, expected in old.items():
+            if '-raw' in key:
+                ink = '#3E608D' if '_g3-' in key else '#909291'
+                expected = dict(expected, fill=ink)
+            self.assertEqual(expected, new[key], key)
+        self.assertEqual([r['color'] for r in after[3]['groups']].count('#3E608D'), 1)
+        self.assertEqual(after[2]['color_key']['colors']['Film D'], '#3E608D')
 
     def test_limits_are_inclusive_and_raw(self):
         for bw in (.18, .5):

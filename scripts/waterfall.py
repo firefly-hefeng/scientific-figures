@@ -142,7 +142,7 @@ class Artwork:
                     draw(layer)
         return render
 
-    def text(self, key, x, y, label, width, bold=False, ha='center', size=7.7):
+    def text(self, key, x, y, label, width, bold=False, ha='center', size=7.7, *, ink=BLACK):
         if font_width(label, size, bold) > width:
             raise ValueError(f'Shorten {label!r} or reduce the number of rows')
         if NUMBER.fullmatch(label):
@@ -150,8 +150,11 @@ class Artwork:
             self.rules['numeric_values'].append(label)
         else:
             self.rules['labels'][label] += 1
+        style = {'font-size': size}
+        if ink != BLACK:  # Matplotlib omits the default black fill in SVG.
+            style['fill'] = ink
         self.add(1, 'Labels and values', key, dict(text=label, at=[x*S.mm, y*S.mm]),
-                 {'font-size': size}, lambda a: a.text(x, y, label, ha=ha, va='baseline',
+                 style, lambda a: a.text(x, y, label, ha=ha, va='baseline', color=ink,
                  fontsize=size, weight='bold' if bold else 'normal', gid=key, parse_math=False))
 
     def shape(self, group, key, pts, fill=None, lw=.45, stroke=BLACK):

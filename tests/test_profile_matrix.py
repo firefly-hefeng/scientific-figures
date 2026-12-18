@@ -89,6 +89,70 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(Path('lab-notebook').exists())
         self.assertFalse(Path('figures').exists())
 
+    def test_garnet_limits_and_strict_bars(self):
+        for view in ('heat', 'cluster', 'atlas'):
+            with self.subTest(view=view), self.assertRaisesRegex(ValueError, 'six bins'):
+                pm.render(DEMO, 'Bad', view, palette='Garnet', strict_colors=True)
+        with self.assertRaisesRegex(ValueError, 'Porcelain'):
+            pm.render(DEMO, 'Bad', palette='Canopy')
+        self.assertFalse(Path('lab-notebook').exists())
+        self.assertFalse(Path('figures').exists())
+        report = pm.render(DEMO, 'Bars', 'bars', palette='Garnet', strict_colors=True, edition='main')
+        self.assertTrue(report['ok'])
+        record = json.loads(Path('lab-notebook/Bars-matrix.json').read_text('utf8'))
+        self.assertTrue(record['strict_colors'])
+        self.assertEqual(record['tints'], {})
+        self.assertEqual(record['inks'], ['#3E608D', '#8D2F25'])
+        rules = json.loads(Path('lab-notebook/rules/Bars.json').read_text('utf8'))
+        for j, color in enumerate(record['inks']):
+            self.assertEqual(rules['appearance'][f'item0_item0_bar-r8-c{j}']['fill'], color)
+
+    def test_garnet_bins_text_and_provenance(self):
+        inks = ['#3E608D', '#8BA0BB', '#CFD7E3', '#E3CBC9', '#BB827C', '#8D2F25']
+        sample = self.read()
+        self.assertEqual([pm.level(D(x), sample.step, inks) for x in
+                          ('-.6','-.4','-.2','0','.2','.4','.6')],
+                         [*inks[:3],pm.WHITE,*inks[3:]])
+        for view in ('heat', 'cluster'):
+            with self.subTest(view=view):
+                rules = self.render_demo(view, 'detail', palette='Garnet')
+                audit = json.loads(Path(f'lab-notebook/{view}-detail-matrix.json').read_text('utf8'))
+                self.assertEqual(audit['palette'], 'Garnet')
+                self.assertEqual(audit['inks'], inks)
+                self.assertEqual(audit['tints'], rules['tints'])
+                paints = rules['appearance']
+                self.assertEqual([paints[f'item0_item0_bin{i}']['fill'] for i in range(6)], inks)
+                for key in ('r1-c1', 'r0-c2'):
+                    self.assertEqual(paints['item0_item1_value-'+key]['fill'], pm.WHITE)
+                self.assertEqual(paints['item0_item0_tile-r8-c4']['fill'], pm.WHITE)
+                self.assertIn('item0_item0_missing-r9-c1-1', rules['bindings'])
+                if view == 'cluster':
+                    self.assertEqual(paints['item1_item0_span1--3']['fill'], inks[0])
+                    self.assertEqual(paints['item1_item0_span0-2']['fill'], inks[-1])
+                paints['item0_item1_value-r1-c1']['fill'] = pm.BLACK
+                self.assertFalse(check(Path(f'figures/{view}-detail.svg'), rules)['ok'])
+
+    def test_garnet_atlas_cross_panel_color_and_geometry(self):
+        rules = self.render_demo('atlas', focus='A09', palette='Garnet')
+        original = self.render_demo('atlas', focus='A09')
+        self.assertEqual(original['palette'], 'Porcelain')
+        self.assertEqual(original['inks'], list(pm.INK))
+        def geometry(spec):
+            return {key: {k: v for k, v in mark.items() if k != 'fill'}
+                    for key, mark in spec['bindings'].items()}
+        self.assertEqual(geometry(rules), geometry(original))
+        paints = rules['appearance']
+        self.assertEqual(paints['item0_item0_minus-r1-c1']['stroke'], pm.WHITE)
+        self.assertNotEqual(paints['item0_item0_minus-r1-c0']['stroke'], pm.WHITE)
+        self.assertEqual(rules['bindings']['item1_item0_end1-0']['fill'], '#3E608D')
+        matrix = pm.read_matrix(DEMO)
+        for r, row in enumerate(matrix.values):
+            for c, value in enumerate(row):
+                if value is not None:
+                    key = f'item2_item0_obs-r{r}-c{c}'
+                    mark = paints[key] if r == 8 else rules['bindings'][key]
+                    self.assertEqual(mark['fill'], paints[f'item0_item0_tile-r{r}-c{c}']['fill'])
+
     def render_demo(self, view, edition='main', **opts):
         name = view + '-' + edition
         report = pm.render(DEMO, name, view, 'Pearson r', edition=edition, **opts)

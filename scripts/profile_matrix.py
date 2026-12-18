@@ -18,7 +18,7 @@ from scipy.spatial.distance import pdist
 
 import layout_guard
 from paired_plate import Marks, BLACK, WHITE
-from palettes import palettes, tint
+from palettes import foreground, palettes, tint
 import studio as S
 from waterfall import plain, font_width
 
@@ -35,6 +35,7 @@ class Canvas(Marks):
         super().__init__(i, spec)
         self.rect = rect
         self.letter = letter
+        self.inks = spec.get('inks', INK)
 
     def xy(self, point):
         x, y, w, h = self.rect
@@ -48,6 +49,14 @@ class Canvas(Marks):
     def cross(self, key, x, y):
         for sign in (-1, 1):
             self.line(f'{key}-{sign}', [(x-1, y-sign), (x+1, y+sign)], .58)
+
+    def cell_label(self, key, x, y, text, bold, reverse):
+        self.label(key, x, y, text, 'center', bold, 7.15)
+        if reverse:
+            # Retain the original text anchor and inventory from Marks.label.
+            self.spec['appearance'][self.uid+'1_'+key]['fill'] = WHITE
+            draw = self.notes.pop()
+            self.notes.append(lambda ax: draw(ax).set_color(WHITE))
 
 
 @dataclass
@@ -117,12 +126,28 @@ def read_matrix(path, unit='Value', step=None):
     return Matrix(header[0], labels, sites, values, digits, step)
 
 
-def level(value, step):
+def signed_inks(rules, view):
+    """Order the displayed inks from negative to positive for this rendering."""
+    if rules['palette'] == 'Porcelain':
+        return (INK[0], INK[-1]) if view == 'bars' else INK
+    if rules['palette'] != 'Garnet':
+        raise ValueError('Use Porcelain or Garnet for signed profiles')
+    blue, red = palettes['Garnet'][4], palettes['Garnet'][0]
+    if view == 'bars':
+        return (blue, red)
+    if rules['strict_colors']:
+        raise ValueError('Garnet needs tints for six bins. Use --palette Porcelain with '
+                         '--strict-colors, choose --view bars or omit --strict-colors.')
+    return (blue, tint(rules, blue, 60), tint(rules, blue, 25),
+            tint(rules, red, 25), tint(rules, red, 60), red)
+
+
+def level(value, step, inks=INK):
     """Zero is unfilled. Thresholds belong to the smaller magnitude bin."""
     if not value:
         return WHITE
     band = int(abs(value) > step) + int(abs(value) > 2*step)
-    return INK[3+band if value > 0 else 2-band]
+    return inks[3+band if value > 0 else 2-band]
 
 
 def order_tree(a):
@@ -168,7 +193,7 @@ def tree(p, key, links, order, tips, axis, depth, rows=True):
 
 def scale(p, matrix, unit, x, y, cell=9):
     p.label('unit', x-2, y+1.5, unit, 'right', True, 7.7)
-    for i, c in enumerate(INK):
+    for i, c in enumerate(p.inks):
         p.box(f'bin{i}', x+i*cell, y, cell, 3.1, c, lw=.38)
     for j in range(-3, 4):
         s = f'{j*matrix.step:f}'.replace('-', '−')
@@ -204,18 +229,21 @@ def tiles(p, matrix, spec, x, dy, cell, names, mark_min, main=False, pitch=PITCH
             inset = .19 if not main or inside or not value else .055
             edge = BLACK if inside or not value else ('none' if main else WHITE)
             vertical = inset if main else .18
+            fill = level(value, matrix.step, p.inks)
+            reverse = foreground(fill) == WHITE
             p.box('tile-'+name, cx-cell/2+inset, y-pitch/2+vertical, cell-2*inset, pitch-2*vertical,
-                  level(value, matrix.step), edge, .88 if inside else .38)
+                  fill, edge, .88 if inside else .38)
             if value is None:
                 p.cross('missing-'+name, cx, y)
             elif inside or not main or value == 0:
                 s = '0' if main and not value else matrix.fmt(value)
                 if font_width(s,7.15,inside) > cell-1:
                     raise ValueError('Rescale or shorten measurements for this cell size')
-                p.label('value-'+name, cx, y, s, 'center', inside, 7.15)
+                p.cell_label('value-'+name, cx, y, s, inside, reverse)
             elif value < 0:
                 # A minus is still legible when the opposite bins reproduce as equal grays.
-                p.line('minus-'+name, [(cx-.72,y),(cx+.72,y)], .58, tint(p.spec, BLACK, 80))
+                p.line('minus-'+name, [(cx-.72,y),(cx+.72,y)], .58,
+                       WHITE if reverse else tint(p.spec, BLACK, 80))
 
 
 def heat(matrix, spec, unit, rules):
@@ -232,7 +260,7 @@ def heat(matrix, spec, unit, rules):
         if not main:
             p.box(f'all-{r}', 144, y-1.25, 20, 2.5, WHITE)
         if pos:
-            p.box(f'pos-{r}', 144, y-1.25, 20*pos/total, 2.5, INK[5], edge)
+            p.box(f'pos-{r}', 144, y-1.25, 20*pos/total, 2.5, p.inks[-1], edge)
         p.label(f'read-{r}', 178, y, f'{pos} / {total}', 'right', size=7.3)
     if main:
         p.line('minus-key', [(109,ys[-1]+14.8),(110.5,ys[-1]+14.8)], .58)
@@ -290,11 +318,11 @@ def bars(matrix, spec, unit, rules):
             else:
                 span = side*float(value/limit)
                 if main:
-                    p.box('bar-'+obj, cx, y-1.48, span, 2.96, INK[0 if span<0 else 5], 'none')
+                    p.box('bar-'+obj, cx, y-1.48, span, 2.96, p.inks[0 if span<0 else -1], 'none')
                     if abs(span) >= .45:
                         continue
                 else:
-                    p.box('bar-'+obj, cx, y-1.85, span, 3.7, INK[0 if span<0 else 5], lw=.42)
+                    p.box('bar-'+obj, cx, y-1.85, span, 3.7, p.inks[0 if span<0 else -1], lw=.42)
                 # Overlay no bar text. Put the reading to the free side of the common zero.
                 sign = 1 if span > 0 else -1
                 text = ('+' if span > 0 else '') + matrix.fmt(value)
@@ -359,7 +387,7 @@ def clustered(matrix, spec, unit, rules):
                 x1 = min(hi, matrix.step*(i+1))
                 if x0 < x1:
                     b.box(f'span{row}-{i}', xpos(x0), y-1.64, xpos(x1)-xpos(x0), 3.28,
-                          INK[i+3], lw=.38)
+                          b.inks[i+3], lw=.38)
         if stat['observed'] >= 2:
             b.line(f'reference{row}', [(26.4,y-PITCH/2),(26.4,y+PITCH/2)], .52)
     z = ys[-1]+4.6
@@ -397,7 +425,7 @@ def compact_ranges(p, matrix, spec, ys, pitch):
             if 0 < xpos(hi)-xpos(lo) < 1.9:
                 p.line(f'end{row}-{j}', [(xpos(val),y-1),(xpos(val),y+1)], .55)
             else:
-                p.dot(f'end{row}-{j}', xpos(val), y, level(val, matrix.step), 1.8, .7 if active else .42)
+                p.dot(f'end{row}-{j}', xpos(val), y, level(val, matrix.step, p.inks), 1.8, .7 if active else .42)
     z = ys[-1]+4.6
     p.line('baseline', [(3,z), (2*mid-3,z)], .56)
     widest = max(font_width(f'{matrix.step*j:f}'.replace('-', '−'), 7.05, False) for j in (-3,3))
@@ -465,7 +493,7 @@ def atlas(matrix, spec, unit, rules):
         x = 23+(j+.5)*cell
         for dx, y, value, row in points:
             selected = matrix.labels[row] == spec.get('focus')
-            args = (f'obs-r{row}-c{col}', x+dx, y, level(value, matrix.step))
+            args = (f'obs-r{row}-c{col}', x+dx, y, level(value, matrix.step, p.inks))
             if selected:
                 diamond(*args)
             else:
@@ -483,7 +511,8 @@ def atlas(matrix, spec, unit, rules):
     return top+52, panels+[p.panel()]
 
 
-def render(source, name, view='heat', unit='Value', step=None, edition=None, strict_colors=False, focus=None):
+def render(source, name, view='heat', unit='Value', step=None, edition=None, strict_colors=False,
+           focus=None, palette='Porcelain'):
     if edition not in (None, 'main', 'detail'):
         raise ValueError('Choose main or detail')
     if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,39}', name) or PureWindowsPath(name).is_reserved():
@@ -497,13 +526,15 @@ def render(source, name, view='heat', unit='Value', step=None, edition=None, str
     if view in ('cluster', 'atlas') and (not spec['row_merges'][-1][2] or not spec['col_merges'][-1][2]):
         raise ValueError('All profiles on one axis coincide. Use heat or bars instead.')
     letters = {'cluster': 'ab', 'atlas': 'abc'}.get(view, '')
-    rules = dict(palette='Porcelain', labels=Counter(letters), edition=edition or 'detail',
+    rules = dict(palette=palette, labels=Counter(letters), edition=edition or 'detail',
                  legacy_cluster=edition is None and view == 'cluster', strict_colors=strict_colors,
                  numbers=0, numeric_values=[], bindings={}, appearance={}, images=[])
+    rules['inks'] = signed_inks(rules, view)
     h, panels = {'heat':heat, 'bars':bars, 'cluster':clustered, 'atlas':atlas}[view](matrix, spec, unit, rules)
     book = Path('lab-notebook')
     book.mkdir(exist_ok=True)
     record = dict(**spec, source_sha256=S.sha(source), script_sha256=S.sha(__file__),
+                  palette=palette, inks=rules['inks'], strict_colors=strict_colors, tints=rules.get('tints', {}),
                   labels=matrix.labels, sites=matrix.sites, unit=unit, values=matrix.values)
     (book/f'{name}-matrix.json').write_text(json.dumps(record, indent=2, default=str), 'utf8')
     report = S.assemble_checked(name, WIDTH, h, panels, rules=rules)
@@ -525,10 +556,13 @@ if __name__ == '__main__':
     cli.add_argument('--edition', choices=['main', 'detail'],
                      help='Use main for structure or detail for values. Omit for legacy output')
     cli.add_argument('--strict-colors', action='store_true')
+    cli.add_argument('--palette', choices=['Porcelain', 'Garnet'], default='Porcelain',
+                     help='Garnet uses blue for negatives and red for positives. Its six bins need tints.')
     cli.add_argument('--focus', help='Trace one named atlas row into the site swarms')
     args = cli.parse_args()
     try:
-        result = render(args.csv, args.name, args.view, args.unit, args.step, args.edition, args.strict_colors, args.focus)
+        result = render(args.csv, args.name, args.view, args.unit, args.step, args.edition,
+                        args.strict_colors, args.focus, args.palette)
     except (OSError, ValueError, csv.Error) as exc:
         cli.error(str(exc))
     print(args.name, 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])

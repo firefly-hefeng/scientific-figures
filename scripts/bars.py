@@ -1,0 +1,412 @@
+"""按类别比较数量、均值和有方向变化的柱状图。
+
+CSV 必须有 category,value。可加 group、series、replicate 或 lower,upper。
+python /path/to/scripts/bars.py sample.csv --name counts --unit "Count"
+"""
+import argparse
+from collections import OrderedDict
+import csv
+import json
+import math
+from pathlib import Path, PureWindowsPath
+import re
+from statistics import fmean, stdev
+
+import studio as S
+import layout_guard
+from palettes import palettes
+from waterfall import Artwork, font_width, plain
+
+
+# 保留色卡原值。首两色用于组别对比，也可在单序列中表示正和负。
+ORDERS = {'Estuary': (1, 5, 0, 3), 'Canopy': (5, 3, 0, 1), 'Porcelain': (5, 0, 2, 3),
+          'Pollen': (0, 1, 2), 'Garnet': (4, 0, 2, 3), 'Lilac': (3, 2, 1, 4)}
+
+
+def number(raw):
+    if not re.fullmatch(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?', raw, re.ASCII):
+        raise ValueError(f'Expected a finite number, got {raw!r}. Missing does not mean zero.')
+    x = float(raw)
+    if not math.isfinite(x) or abs(x) > 1e12 or (abs(x) < 1e-9 and any(
+            c in '123456789' for c in raw.lower().split('e')[0])):
+        raise ValueError('Rescale values to magnitudes between 1e-9 and 1e12 or exact zero')
+    return x if x else 0.
+
+
+def error_radius(values, error):
+    return stdev(values) / (math.sqrt(len(values)) if error == 'sem' else 1)
+
+
+def read_bars(path, error=None):
+    with Path(path).open(encoding='utf-8-sig', newline='') as handle:
+        reader = csv.DictReader(handle, strict=True)
+        header = reader.fieldnames or []
+        fields = set(header)
+        required = {'category', 'value'}
+        if (not required <= fields or fields - required - {'series', 'group', 'replicate', 'lower', 'upper'}
+                or len(fields) != len(header)):
+            raise ValueError('Expected category,value and optionally group,series,replicate or lower,upper')
+        raw = 'replicate' in fields
+        bounds = 'lower' in fields or 'upper' in fields
+        if bounds and (raw or not {'lower', 'upper'} <= fields):
+            raise ValueError('Supply both lower and upper, without replicate')
+        if raw and error not in ('sd', 'sem', 'none'):
+            raise ValueError('Independent raw observations require --error sd, sem or none')
+        if not raw and error is not None:
+            raise ValueError('--error requires replicate IDs. Summary intervals must be supplied directly.')
+        cells, series, ids = OrderedDict(), [], set()
+        for line, row in enumerate(reader, 2):
+            if None in row or None in row.values():
+                raise ValueError(f'Incorrect field count on row {line}')
+            for key in fields - {'value', 'lower', 'upper'}:
+                plain(row[key])
+            cat = (row.get('group', ''), row['category'])
+            name = row.get('series', '')
+            if name not in series:
+                series.append(name)
+            items = cells.setdefault(cat, {}).setdefault(name, [])
+            if items and not raw:
+                raise ValueError(f'Duplicate summary at row {line}')
+            value = number(row['value'])
+            if raw:
+                rid = row['replicate']
+                if rid in ids:
+                    raise ValueError('Use one globally unique ID per independent unit. Check repeated measures.')
+                ids.add(rid)
+            if bounds and not number(row['lower']) <= value <= number(row['upper']):
+                raise ValueError(f'Expected lower <= value <= upper on row {line}')
+            items.append((row, value))
+    if not cells or len(cells) > 36 or len(series) > 4:
+        raise ValueError('Use 1–36 categories and up to four series')
+    records, blocks = [], {}
+    for (group, category), item in cells.items():
+        if group in blocks and group != next(reversed(blocks)):
+            raise ValueError('Keep each block of group labels contiguous')
+        blocks[group] = blocks.get(group, 0) + 1
+        if set(item) != set(series):
+            raise ValueError(f'Missing series in {category}. Show missing combinations separately.')
+        for label in series:
+            observations = item[label]
+            row = observations[0][0]
+            vals = [x for _, x in observations]
+            value = fmean(vals) if raw else vals[0]
+            points = [{'id': r['replicate'], 'value': v} for r, v in observations] if raw else []
+            lo = hi = None
+            if bounds:
+                lo, hi = number(row['lower']), number(row['upper'])
+            elif error in ('sd', 'sem'):
+                if len(vals) < 2:
+                    raise ValueError('A sample SD or SE requires at least two independent observations')
+                radius = error_radius(vals, error)
+                lo, hi = value - radius, value + radius
+            records.append(dict(category=category, group=group, series=label,
+                                value=value, lower=lo, upper=hi, points=points))
+    return records, series, blocks
+
+
+def fmt(value):
+    return ('0' if not value else f'{value:.5g}').replace('-', '−')
+
+
+def scale(data, symmetric=False):
+    values = [0.]
+    for r in data:
+        values.append(r['value'])
+        values.extend(p['value'] for p in r['points'])
+        if r['lower'] is not None:
+            values.extend([r['lower'], r['upper']])
+    low, high = min(values), max(values)
+    if symmetric and low < 0 < high:
+        high = max(-low, high)
+        low = -high
+    step = (high - low or 1.) / (4 if symmetric and low < 0 < high else 5)
+    power = 10 ** math.floor(math.log10(step))
+    step = next(k * power for k in (1, 2, 2.5, 5, 10) if k * power >= step)
+    first, last = math.floor(low / step), math.ceil(high / step)
+    if first == last:
+        last = 5
+    return [k * step for k in range(first, last + 1)]
+
+
+POINT_RADIUS = .72
+
+
+def sample_ring(art, layer, key, x, y):
+    pts = [(x+POINT_RADIUS*math.cos(k*math.pi/12), y+POINT_RADIUS*math.sin(k*math.pi/12))
+           for k in range(24)]
+    art.shape(layer, key, pts, '#FFFFFF', .56)
+
+
+def scatter(art, key, points, project, center, thickness, whiskers):
+    """在类别方向逐个避让误差线和其他点，数值方向始终保留原坐标。"""
+    occupied = []
+    offsets = [0.] + [sign * i * .20 for i in range(1, int(thickness / .40) + 1)
+                      for sign in (-1, 1)]
+    for i, point in sorted(enumerate(points), key=lambda t: t[1]['value']):
+        y = project(point['value'])
+        choices = [x for x in offsets if abs(x) <= thickness / 2 - POINT_RADIUS - .16]
+        if whiskers:
+            a, b, cap = whiskers
+            # Measure the shortest distance to each *segment*, reserving print clearance.
+            choices = [x for x in choices if abs(x) >= 1.55 and
+                       all(math.hypot(max(abs(x) - cap, 0), y - h) >= 1.63 for h in (a, b))]
+        # Balance left and right when two offsets give equal clearance.
+        choices.sort(key=lambda v: (abs(v), v if sum(x for x, _ in occupied) > 0 else -v))
+        x = next((x for x in choices if all(math.hypot(x - u, y - v) >= 2.04
+                                            for u, v in occupied)), None)
+        if x is None:
+            raise ValueError('Raw points overlap. Use a wider plot, fewer categories, or separate distributions.')
+        occupied.append((x, y))
+        point.update(x_mm=center+x, y_mm=y)
+        sample_ring(art, 'Observations', key+f'-rep-{i}', center+x, y)
+
+
+def estimate_label(row, error, digits):
+    """从原始重复值求误差，避免从绝对端点相减时损失精度。"""
+    values = [p['value'] for p in row['points']]
+    radius = error_radius(values, error)
+    parts = []
+    for value in (row['value'], radius):
+        text = f'{value:.{digits}f}'
+        if value and not float(text):
+            raise ValueError('A nonzero estimate would read as zero. Increase --estimate-digits or rescale.')
+        parts.append(text.replace('-', '−'))
+    # 放在最远的原始观测和端帽之外。均值为零时读数置于上方。
+    limit = (max(row['upper'], max(values)) if row['value'] >= 0 else
+             min(row['lower'], min(values)))
+    row.update(n=len(values), error_radius=radius, estimate=' ± '.join(parts), estimate_limit=limit)
+    return font_width(row['estimate'], 7.3, False)
+
+
+def plan(data, series, blocks, unit, palette, width, horizontal, error, interval, estimate_digits=None):
+    art = Artwork(palette)
+    k = len(series)
+    categories = len(data) // k
+    raw = bool(data[0]['points'])
+    bounds = not raw and data[0]['lower'] is not None
+    estimates = estimate_digits is not None
+    if estimates and (type(estimate_digits) is not int or estimate_digits not in range(5)
+                      or not raw or horizontal or error not in ('sd', 'sem') or interval is not None):
+        raise ValueError('--estimate-digits 0–4 requires vertical replicate bars and --error sd or sem')
+    if bool(interval) != bounds:
+        raise ValueError('For lower,upper supply --interval with the interval definition, e.g. "95% CI"')
+    if raw and horizontal:
+        raise ValueError('Use vertical bars for raw observations')
+    if k > len(ORDERS[palette]):
+        raise ValueError('Too many series for this palette')
+    shades = [palettes[palette][i] for i in ORDERS[palette]]
+    have_groups = bool(next(iter(blocks)))
+    ticks = scale(data, symmetric=horizontal)
+    width = width or (89 if horizontal or len(data) <= 6 else 180)
+    counts = {len(r['points']) for r in data}
+    shared_n = raw and len(counts) == 1
+    title = plain(unit)
+    if raw:
+        title += {'sd': ' · Mean ± SD', 'sem': ' · Mean ± SEM', 'none': ' · Mean'}[error]
+        if shared_n:
+            title += f" (n = {next(iter(counts))} per bar)"
+    if bounds:
+        title += ' · ' + plain(interval)
+    art.text('unit', 2., 5., title, width - 4., True, ha='left', size=8.3)
+    top = 10.
+    if series != [''] or estimates:
+        labels = series if series != [''] else []
+        sizes = [font_width(label, 7.7, False) + 10. for label in labels]
+        sample_width = font_width('Sample', 7.7, False) + 8. if estimates else 0.
+        start = width - sum(sizes) - sample_width
+        if start < 8 + font_width(title, 8.3, True):
+            if start < 2:
+                raise ValueError('Shorten the series labels or increase --width')
+            top += 6.
+        y = top - 5.1
+        if estimates:
+            sample_ring(art, 'Legend', 'sample-key', start+1., y-1.)
+            art.text('sample-label', start+3.2, y, 'Sample', sample_width-4., ha='left')
+            start += sample_width
+        for i, label in enumerate(labels):
+            art.box('Legend', f'key-{i}', start+2.3, 4.6, y-2.35, y+.3, shades[i])
+            art.text(f'series-{i}', start+6., y, label, sizes[i]-8., ha='left')
+            start += sizes[i]
+    # Reserve fixed physical space for end labels outside the numeric scale.
+    numeric_width = max(font_width(fmt(x), 7.7, False) for x in ticks)
+    category_width = max(font_width(r['category'], 7.7, False) for r in data)
+    signed = series == [''] and any(r['value'] < 0 for r in data)
+    if horizontal:
+        label_pad = max(font_width(fmt(r['value']), 7.7, False) for r in data) + 3
+        if have_groups:
+            raise ValueError('Use vertical columns for multiple category blocks')
+        left = category_width + 4 + (label_pad if ticks[0] < 0 else numeric_width/2)
+        right = width - (label_pad if ticks[-1] > 0 or any(r['value'] == 0 for r in data)
+                         else numeric_width/2 + 2)
+        if (right-left)/(len(ticks)-1) < numeric_width+1.:
+            raise ValueError('Increase --width for long labels or tick marks')
+        pitch = max(8., 5.*k+2.)
+        bottom = top + pitch * categories
+        height = bottom + 8.
+        if height > 240:
+            raise ValueError('Too many rows. Split into smaller figures.')
+        start, end = left, right
+        origin = top
+    else:
+        left, right = numeric_width + 4., width - 1.8
+        pitch = (right-left) / (categories + .32 * (len(blocks)-1))
+        if category_width > pitch-1:
+            raise ValueError('Use shorter category labels, --horizontal or --width 180')
+        top += .5 if raw else 2.1
+        depth = 43 if width == 89 else (60 if raw else 53)
+        if estimates:
+            widest = max(estimate_label(r, error, estimate_digits) for r in data)
+            high = max(r['estimate_limit'] for r in data)
+            headroom = depth * (ticks[-1]-high) / (ticks[-1]-ticks[0])
+            top += max(0., 2. - headroom)
+        bottom = top + depth
+        height = bottom + (12 if ticks[0] < 0 else 8) + 7 * have_groups + 5 * (raw and not shared_n)
+        start, end = bottom, top
+        origin = left
+    project = lambda x: start + (end-start) * ((x-ticks[0])/(ticks[-1]-ticks[0]))
+    xy = (lambda c, v: (v, c)) if horizontal else (lambda c, v: (c, v))
+    zero = project(0.)
+    edge = [(left, bottom), (right, bottom)] if horizontal else [(left, top), (left, bottom)]
+    art.shape('Scale', 'axis', edge, lw=.6)
+    for i, tick in enumerate(ticks):
+        pos = project(tick)
+        if horizontal:
+            pts = [(pos, bottom), (pos, bottom + 1.)]
+            art.text(f'lab-{i}', pos, bottom+5., fmt(tick), numeric_width+.5)
+        else:
+            pts = [(left - 1.1, pos), (left, pos)]
+            art.text(f'lab-{i}', left - 2.3, pos+.95, fmt(tick), numeric_width+.5, ha='right')
+        art.shape('Scale', f'tick-{i}', pts, lw=.53)
+    thickness = min(13., pitch/(k+.45)*.91)
+    if thickness < 2.3:
+        raise ValueError('Bars would be too narrow. Use a wider plot or split the categories.')
+    if estimates:
+        spacing = max(thickness+2., widest+1.6)
+        if pitch - (k-1)*spacing < max(widest, thickness)+1.8:
+            raise ValueError('Estimate labels would overlap. Increase --width, reduce --estimate-digits '
+                             'or split the categories.')
+        pending = []
+    if not horizontal and have_groups:
+        u = left
+        for idx, (group, count) in enumerate(blocks.items()):
+            v = u+count*pitch
+            art.shape('Category blocks', f'block-{idx}', [(u+1.3, height-6.9), (v-1.3, height-6.9)], lw=.55)
+            art.text(f'group-{idx}', (u+v)/2, height-2.4, group, v-u-3, True)
+            u = v+.32*pitch
+    small = []
+    for i, r in enumerate(data):
+        row, j = divmod(i, k)
+        key = f'bar-{row}-{j}'
+        offset = .32*list(blocks).index(r['group'])
+        middle = origin + pitch * (row + .5 + offset)
+        delta = j - (k-1)/2
+        center = middle + (delta * spacing if estimates else delta * thickness/.91)
+        value = r['value']
+        at = project(value)
+        color = shades[1 if signed and value < 0 else j]
+        r.update(key=key, center_mm=center, zero_mm=zero, end_mm=at, width_mm=thickness, fill=color)
+        if j == 0:
+            if horizontal:
+                art.text(f'cat-{row}', category_width+1.8, middle+.95, r['category'], category_width+.5, ha='right')
+            else:
+                art.text(f'cat-{row}', middle, height-3.-7*have_groups, r['category'], pitch-.6)
+        if value != 0:
+            a, b = center - thickness / 2, center + thickness / 2
+            art.shape('Columns', key, [xy(a,zero), xy(b,zero), xy(b,at), xy(a,at)], color, .50)
+            if abs(at-zero) < .55:
+                small.append(key)
+        whiskers = None
+        side = 1 if value >= 0 else -1
+        tip = at
+        if r['lower'] is not None:
+            lo, hi = project(r['lower']), project(r['upper'])
+            cap = min(1.25 if raw else 1.65, thickness*.23)
+            whiskers = (lo, hi, cap)
+            tip = hi if side > 0 else lo
+            if lo != hi:
+                art.shape('Intervals', key+'-range', [xy(center,lo), xy(center,hi)], lw=.62)
+                for sub, v in [('lo',lo), ('hi',hi)]:
+                    art.shape('Intervals', key+'-'+sub, [xy(center-cap,v),xy(center+cap,v)], lw=.6)
+        if raw:
+            if estimates:
+                if r['lower'] == r['upper']:
+                    whiskers = None
+                y = project(r['estimate_limit']) + (-2.5 if side > 0 else 4.4)
+                r['estimate_y_mm'] = y
+                art.text(key+'-estimate', center, y, r['estimate'], widest, size=7.3)
+                pending.append((r, whiskers))
+            else:
+                scatter(art, key, r['points'], project, center, thickness, whiskers)
+            if not shared_n:
+                art.text(key+'-n', center, height-8.-7*have_groups, f"n={len(r['points'])}", thickness, size=7.05)
+        elif horizontal:
+            art.text(key+'-number', tip+1.4*side, center+.95, fmt(value), label_pad-2.,
+                     ha='left' if side > 0 else 'right')
+        else:
+            art.text(key+'-number', center, tip-1.6 if side > 0 else tip+3.65,
+                     fmt(value), min(pitch,thickness/.91)-.3, size=7.2)
+    art.shape('Baseline', 'zero', [xy(origin,zero), xy(bottom if horizontal else right,zero)], lw=.65)
+    if estimates:
+        # 首柱可能为零。所有柱与基线绘完后再叠点，避免后绘的柱或基线盖住圆点。
+        for r, whiskers in pending:
+            scatter(art, r['key'], r['points'], project, r['center_mm'], thickness, whiskers)
+    return art, width, height, ticks, small
+
+
+def render(path, name, unit, *, palette=None, width=None, horizontal=False, error=None, interval=None,
+           estimate_digits=None):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
+        raise ValueError('Choose a simple file stem without path separators')
+    source_digest = S.sha(path)
+    data, series, blocks = read_bars(path, error)
+    if S.sha(path) != source_digest:
+        raise ValueError('Input changed during reading. Use a stable copy.')
+    palette = palette or ('Pollen' if error else 'Estuary')
+    if palette not in ORDERS or width not in (None, 89, 180):
+        raise ValueError('Use a supported palette and an 89 or 180 mm width')
+    S.defaults()
+    art, w, h, ticks, tiny = plan(data, series, blocks, unit, palette, width, horizontal, error,
+                                  interval, estimate_digits)
+    panel = ('', 0, 0, w, h, art.paint(0), art.paint(1))
+    report = S.assemble_checked(name,w,h,[panel],rules=art.rules)
+    pdf = Path('figures')/(name+'.pdf')
+    layout = layout_guard.check(pdf,pdf.with_suffix('.svg'),w)
+    audit = dict(source_sha256=source_digest, script_sha256=S.sha(__file__), size_mm=[w,h],
+                 unit=unit, palette=palette, horizontal=horizontal, error=error, interval=interval,
+                 ticks=ticks, short_bars=tiny, series=series, rows=data,
+                 figures={ext:S.sha(pdf.with_suffix('.'+ext)) for ext in ('pdf','svg','png')})
+    if estimate_digits is not None:
+        audit['estimate_digits'] = estimate_digits
+    for suffix, obj in [('layout',layout), ('bars',audit)]:
+        (Path('lab-notebook')/f'{name}-{suffix}.json').write_text(
+            json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False)+'\n',encoding='utf8')
+    if not layout['ok'] or layout['review']:
+        raise ValueError(f'Review lab-notebook/{name}-layout.json and adjust labels or width')
+    if tiny:
+        print('Inspect sub-0.55 mm bars at final size:', ', '.join(tiny))
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('csv', type=Path)
+    parser.add_argument('--name', default='bars')
+    parser.add_argument('--unit', required=True)
+    parser.add_argument('--palette', choices=ORDERS)
+    parser.add_argument('--width', type=int, choices=(89,180))
+    parser.add_argument('--horizontal',action='store_true')
+    parser.add_argument('--interval',help='Label for supplied lower and upper endpoints')
+    parser.add_argument('--error',choices=('sd','sem','none'),help='Required only for raw replicate IDs')
+    parser.add_argument('--estimate-digits', type=int, choices=range(5),
+                        help='标注逐柱均值 ± SD 或 SEM 的小数位数，并加入原始点图例')
+    args = vars(parser.parse_args())
+    source = args.pop('csv')
+    try:
+        report = render(source, **args)
+    except (OSError, csv.Error, ValueError) as exc:
+        parser.error(str(exc))
+    print(args['name'], report['bindings_verified'], 'verified')
+
+
+if __name__ == '__main__':
+    main()

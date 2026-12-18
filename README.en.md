@@ -128,6 +128,8 @@ Explore the [production notes in Chinese](references/production.md), [eight pale
 
 ### Check a new figure
 
+Input tables and runnable examples cover [bars](references/bars.md), [composition and flows](references/composition.md), [profiles](references/profile-matrix.md) and [distributions](references/distribution.md). For a set of figures, prepare a [review plan](references/series-review.md) and run `python scripts/batch_review.py plan.json --out lab-notebook/review-01`. Check the counts and panel assignments, then inspect the rendered plates.
+
 Use `assemble_checked` for new plates or run the command below on an exported SVG. Prepare the [rules](references/style-check.md) from the data and layout before rendering. The checker compares colors, labels, numeric inventories and embedded image digests. Add `bindings` keyed by SVG ID to verify individual labels, interval endpoints and bar vertices. Review any marks outside the declared coverage separately.
 
 ```sh

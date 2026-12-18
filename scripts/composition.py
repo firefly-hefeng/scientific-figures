@@ -1,0 +1,356 @@
+"""Stacked counts, within-group percentages or matched adjacent transitions.
+
+UTF-8 CSV formats (see references/composition.md):
+  group,state1,state2,...   exclusive counts, one row per group
+  id,stage1,stage2,...      one complete path per unique object
+  count,stage1,stage2,...   multiplicity of each complete path
+"""
+import argparse
+from collections import Counter
+import csv
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path, PureWindowsPath
+import re
+
+import studio as S
+import layout_guard
+from palettes import palettes
+from waterfall import Artwork, font_width, plain
+
+WIDTH = 180
+SWATCHES = {'Estuary': (0, 2, 5, 3, 4), 'Lilac': (0, 2, 3, 4, 1),
+            'Porcelain': (5, 3, 0, 1, 4, 2), 'Canopy': (2, 0, 3, 4, 1)}
+MISSING = {'na', 'n/a', 'nan', 'null', 'none', '.', '?', '-'}
+
+
+@dataclass
+class Data:
+    kind: str
+    groups: list
+    states: list
+    counts: list
+    transitions: list
+
+    @property
+    def totals(self):
+        return list(map(sum, self.counts))
+
+
+def label(text):
+    if plain(text).casefold() in MISSING:
+        raise ValueError('Missing entries need an explicit analysis decision')
+    return text
+
+
+def integer(text):
+    if not re.fullmatch(r'[0-9]{1,6}', text):
+        raise ValueError('Expected non-negative integer counts through 999999')
+    return int(text)
+
+
+def read_data(source):
+    with Path(source).open(encoding='utf-8-sig', newline='') as file:
+        reader = csv.reader(file, strict=True)
+        header = next(reader, [])
+        if len(header) < 3 or header[0] not in ('group', 'id', 'count'):
+            raise ValueError('First column must be group, id or count, followed by at least two columns')
+        if len(set(header)) != len(header):
+            raise ValueError('Repeated column name')
+        kind, columns = header[0], [label(x) for x in header[1:]]
+        if len(columns) > 10:
+            raise ValueError('Use at most ten groups or stages')
+        observed, seen = [], set()
+        states = {}
+        paths = Counter()
+        for line, row in enumerate(reader, 2):
+            if len(row) != len(header):
+                raise ValueError(f'Row {line} does not match header width')
+            first, *rest = row
+            if kind != 'count':
+                if label(first) in seen:
+                    raise ValueError(f'Duplicate {kind} on row {line}')
+                seen.add(first)
+            if kind == 'group':
+                observed.append((first, [integer(x) for x in rest]))
+            else:
+                n = integer(first) if kind == 'count' else 1
+                if n == 0:
+                    raise ValueError('Path frequencies must be positive')
+                for state in rest:
+                    states.setdefault(label(state), len(states))
+                paths[tuple(states[x] for x in rest)] += n
+    links = []
+    if kind == 'group':
+        groups = [g for g, _ in observed]
+        states = columns
+        counts = [row for _, row in observed]
+    else:
+        groups, states = columns, list(states)
+        counts = [[0] * len(states) for _ in groups]
+        links = [[[0] * len(states) for _ in states] for _ in groups[:-1]]
+        for path, n in paths.items():
+            for j, state in enumerate(path):
+                counts[j][state] += n
+                if j:
+                    links[j-1][path[j-1]][state] += n
+        for j, matrix in enumerate(links):
+            if list(map(sum, matrix)) != counts[j] or list(map(sum, zip(*matrix))) != counts[j+1]:
+                raise ValueError('Adjacent counts do not balance')
+    if not (2 <= len(groups) <= 10 and 2 <= len(states) <= 6):
+        raise ValueError('Use 2–10 groups and 2–6 observed states')
+    if any(not 0 < sum(row) <= 999999 for row in counts):
+        raise ValueError('Each denominator must be between 1 and 999999')
+    return Data(kind, groups, states, counts, links)
+
+
+def ticks(maximum):
+    target = max(1, maximum/6)
+    power = 10 ** math.floor(math.log10(target))
+    step = math.ceil(next(x * power for x in (1, 2, 2.5, 5, 10) if x * power >= target))
+    return list(range(0, maximum + step, step))
+
+
+def percent(n, total):
+    if n == 0 or n == total:
+        return str(100 * (n // total))
+    tenths = (2000*n + total)//(2*total)
+    val = f'{tenths//10}.{tenths%10}'
+    return {'0.0': '<0.1', '100.0': '>99.9'}.get(val, val)
+
+
+def absolute(art, data, inks, unit):
+    left = max(27, 8.4 + max(font_width(s, 7.7, False) for s in data.states))
+    end, base = 179, 90
+    if end-left < 115:
+        raise ValueError('Shorten the state labels to fit a 180 mm chart')
+    step = (end-left)/len(data.groups)
+    bw = min(24, step*.69)
+    levels = ticks(max(data.totals))
+    scale = (base-12) / levels[-1]
+    art.text('unit', left, 5.2, unit + ' (n)', end-left, True, 'left', 8.3)
+    art.shape('Axes', 'axis', [(left, 12), (left, base), (end, base)], lw=.59)
+    for i, n in enumerate(levels):
+        y = base - n*scale
+        art.shape('Axes', f'tick-{i}', [(left-1.35, y), (left, y)], lw=.53)
+        art.text(f'level-{i}', left-2.7, y+.88, str(n), 22, ha='right')
+    # If any segment cannot contain its count, give all counts the same external position.
+    external = any(n and (n*scale < 3.05 or font_width(str(n), 7.2, False) >= bw-1)
+                   for row in data.counts for n in row)
+    art.text('share', 1, base+5.8, 'n / Share' if external else 'Share (%)', 25, True, 'left')
+    art.shape('Axes', 'divider', [(1, base+8.3), (179, base+8.3)], lw=.5)
+    for i, state in enumerate(data.states):
+        row = base + 13 + (len(data.states)-1-i) * 7.6
+        art.box('Key', f'key-{i}', 3.4, 4.3, row-1.42, row+1.42, inks[i])
+        art.text(f'state-{i}', 7.2, row+.9, state, left-8.25, ha='left')
+    for j, (group, total) in enumerate(zip(data.groups, data.totals)):
+        x = left + step*(j+.5)
+        art.text(f'group-{j}', x, base+5.8, group, step-1, True)
+        art.text(f'total-{j}', x, base-total*scale-2.1, str(total), step-1, True, size=8.2)
+        y = base
+        for i, n in enumerate(data.counts[j]):
+            dy = n*scale
+            key = f'g{j}-s{i}'
+            if n:
+                art.box('Counts', key, x, bw, y-dy, y, inks[i])
+                if not external:
+                    art.text(key+'-n', x, y-dy/2+.84, str(n), bw-1, size=7.2)
+            y -= dy
+            row = base + 13 + (len(data.states)-1-i) * 7.6
+            art.text(key+('-n' if external else '-share'), x, row,
+                     str(n) if external else percent(n, total), step-1, size=7.35)
+            width = bw * n/total
+            art.box('Share', key+'-frame', x, bw, row+1.1, row+2.25, '#FFFFFF')
+            if n:
+                art.box('Share', key+'-bar', x-bw/2+width/2, width, row+1.1, row+2.25, inks[i])
+    return base + 10 + len(data.states)*7.6, dict(ticks=levels, mm_per_count=scale,
+                                              share_scale_mm=bw, external_counts=external)
+
+
+def relative(art, data, inks, unit):
+    left = max(18, max(font_width(k, 7.7, True) for k in data.groups)+4)
+    columns = [max(10, font_width(s, 7.45, True)+2, font_width(str(max(col)), 7.6, False)+2)
+               for s, col in zip(data.states, zip(*data.counts))]
+    total_w = max(12, font_width(str(max(data.totals)), 7.7, True)+1.6)
+    end = WIDTH - sum(columns) - total_w - 6
+    if end-left < 65:
+        raise ValueError('Shorten group or state labels to leave 65 mm for the bars')
+    full = end-left
+    step = max(8.8, min(15, 57/len(data.groups)))
+    height = min(9, .65*step)
+    art.text('unit', left, 6, unit + ' (%)', full, True, 'left', 8.3)
+    for tick in [0, 25, 50, 75, 100]:
+        x = left+full*tick/100
+        art.text(f'tick-{tick}', x, 11.0, str(tick), 9, size=7.35)
+        art.shape('Axes', f'line-{tick}', [(x, 11.75), (x, 13.05)], lw=.5)
+    art.shape('Axes', 'axis', [(left, 13.05), (end, 13.05)], lw=.55)
+    for i, (state, w) in enumerate(zip(data.states, columns)):
+        x = end + 5 + sum(columns[:i])+w/2
+        art.text(f'state-{i}', x, 8.35, state, w-1, True, size=7.45)
+        art.box('Key', f'key-{i}', x, w-1.35, 10.65, 13.05, inks[i])
+    art.text('total', WIDTH-1-total_w/2, 8.35, 'Total', total_w, True, size=8)
+    art.text('count-key', end+5+sum(columns)/2, 3.95, unit + ' (n)', sum(columns), True, size=8.3)
+    art.shape('Axes', 'divider', [(WIDTH-1-total_w, 13.05), (WIDTH-1, 13.05)], lw=.55)
+    for j, (group, total) in enumerate(zip(data.groups, data.totals)):
+        y = 13.7 + (j+.5)*step
+        art.text(f'group-{j}', left-2.6, y+.91, group, left-3.5, True, 'right')
+        art.text(f'total-{j}', WIDTH-1-total_w/2, y+.91, str(total), total_w, True)
+        x = left
+        for i, n in enumerate(data.counts[j]):
+            key = f'g{j}-s{i}'
+            width = full*n/total
+            if n:
+                art.box('Shares', key, x+width/2, width, y-height/2, y+height/2, inks[i])
+                s = percent(n, total)
+                if font_width(s, 7.4, False) < width-1.4:
+                    art.text(key+'-pct', x+width/2, y+.89, s, width-1, size=7.4)
+            x += width
+            cx = end + 5 + sum(columns[:i]) + columns[i]/2
+            art.text(key+'-n', cx, y+.91, str(n), columns[i]-1, size=7.6)
+    return 14.7+step*len(data.groups), dict(full_width_mm=full)
+
+
+def transitions(art, data, inks, unit):
+    if not data.transitions:
+        raise ValueError('Cannot infer transitions from margins. Supply id or count paths')
+    stages, size = len(data.groups), len(data.states)
+    if size > 4 or stages > 5:
+        raise ValueError('Use at most 5 stages and 4 states. Split larger displays without discarding paths')
+    n = data.totals[0]
+    gap = 5
+    minimum = min(x for row in data.counts for x in row if x)
+    scale = min(94/n, max(66/n, 3.5/minimum))
+    node_w = max(11, font_width(str(n), 7.65, True) + 2.3)
+    head_w = max(font_width(unit, 7.55, True), font_width(f'n = {n}', 7.55, False))
+    left = max(26, max(font_width(x, 7.55, True) for x in data.states)+node_w/2+6,
+               head_w + max(node_w, font_width(data.groups[0], 8, True))/2 + 5)
+    right = 179 - max(node_w/2, font_width(data.groups[-1], 8, True)/2)
+    step = (right-left)/(stages-1)
+    if step-node_w < 20:
+        raise ValueError('Use fewer phases or shorter labels')
+    floor = 12 + n*scale + (size-1)*gap
+    art.text('unit', 1, 5.4, unit, head_w+1, True, 'left', 7.55)
+    art.text('total', 1, 9.8, f'n = {n}', head_w+1, False, 'left', 7.55)
+    origins = []
+    for j, col in enumerate(data.counts):
+        x = left+j*step
+        art.text(f'stage-{j}', x, 5.4, data.groups[j], step-3, True, size=8)
+        offset = 12
+        bases = []
+        for i, value in enumerate(col):
+            h = value * scale
+            if 0 < h < 3.4:
+                raise ValueError('Small state at a stage. Use a composition bar or a larger canvas')
+            bases.append(offset)
+            cy = offset+h/2
+            if j == 0:
+                art.text(f'origin-{i}', left-node_w/2-2, cy+.91, data.states[i],
+                         left-node_w/2-3, True, 'right', 7.55)
+            if value:
+                art.box('Nodes', f'node-{j}-{i}', x, node_w, offset, offset+h, inks[i])
+            art.text(f'count-{j}-{i}', x, cy+.9, str(value), node_w-1, True, size=7.65)
+            offset += h+gap
+        origins.append(bases)
+    bands = []
+    for j, matrix in enumerate(data.transitions):
+        x = left + j*step + node_w/2
+        for i, row in enumerate(matrix):
+            for k, amount in enumerate(row):
+                if not amount:
+                    continue
+                h = amount*scale
+                if h < .42:
+                    raise ValueError('A flow is too thin for print. Enlarge the canvas or show counts in matrices')
+                y0 = origins[j][i] + scale*sum(row[:k])
+                y1 = origins[j+1][k] + scale*sum(a[k] for a in matrix[:i])
+                bands.append(dict(stage=j, source=i, destination=k, count=amount,
+                                  x_mm=x, start_mm=y0, end_mm=y1, height_mm=h))
+    # Smaller strands remain visible where opposite transfers cross.
+    for band in sorted(bands, key=lambda b: -b['count']):
+        x, y0, y1, h = (band[key] for key in ('x_mm', 'start_mm', 'end_mm', 'height_mm'))
+        top = [(x + (step-node_w)*t, y0+(y1-y0)*t*t*(3-2*t)) for t in (p/48 for p in range(49))]
+        key = 'flow-{stage}-{source}-{destination}'.format(**band)
+        art.shape('Transfers', key, top + [(a, b+h) for a, b in reversed(top)], inks[band['source']], .35)
+    # Each small matrix is centred under its own transition, with matching row and column swatches.
+    row_w = min(30, (step-4)/size)
+    matrix_w = row_w*size
+    top = floor+17
+    short = any(font_width(s, 7.15, False) > row_w-1.35 for s in data.states)
+    for j, matrix in enumerate(data.transitions):
+        mid = left + (j+.5)*step
+        edge = mid-matrix_w/2
+        title = data.groups[j] + ' → ' + data.groups[j+1]
+        art.text(f'pair-{j}', mid, floor+7.1, title, step-2, True, size=7.6)
+        if not j:
+            art.text('from', edge-3.6, top-4.0, 'From', edge-4.7, True, 'right', 7.55)
+        for k in range(size):
+            x = edge+(k+.5)*row_w
+            art.box('Keys', f'col-{j}-{k}', x, row_w-.85, top-7.4, top-2.7, inks[k])
+            art.text(f'dest-{j}-{k}', x, top-4.2, str(k+1) if short else data.states[k],
+                     row_w-1.35, size=7.15)
+        for i, row in enumerate(matrix):
+            cy = top+8.8*i+1
+            art.box('Keys', f'row-{j}-{i}', edge-1.15, 1.8, cy-2.6, cy+4.2, inks[i])
+            if not j:
+                title = f'{i+1} {data.states[i]}' if short else data.states[i]
+                art.text(f'from-{i}', edge-3.6, cy+1.48, title, edge-4.7, True, 'right', 7.55)
+            for k, count in enumerate(row):
+                x = edge+(k+.5)*row_w
+                key = f'cell-{j}-{i}-{k}'
+                art.text(key+'-n', x, cy+1, str(count), row_w-1, i == k, size=7.4)
+                width = row_w - 1.55
+                if sum(row):
+                    art.box('Row shares', key+'-bg', x, width, cy+2.15, cy+3.83, '#FFFFFF')
+                    if count:
+                        fill = width*count/sum(row)
+                        art.box('Row shares', key, x-width/2+fill/2, fill, cy+2.15, cy+3.83, inks[i])
+                else:
+                    art.text(key+'-undefined', x, cy+4.95, '–', row_w-1, size=7.4)
+    return top + size*8.8-1.5, dict(mm_per_unit=scale, node_width_mm=node_w,
+                                     stage_spacing_mm=step, bands=bands)
+
+
+MODES = {'count': absolute, 'percent': relative, 'flow': transitions}
+
+
+def render(source, name, mode, unit='Units', palette=None):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
+        raise ValueError('Choose a plain output stem')
+    data = read_data(source)
+    palette = palette or ('Porcelain' if len(data.states) == 6 else 'Estuary')
+    if len(data.states) > len(SWATCHES[palette]):
+        raise ValueError('Use Porcelain for six states')
+    S.defaults()
+    art = Artwork(palette)
+    inks = [palettes[palette][i] for i in SWATCHES[palette][:len(data.states)]]
+    height, design = MODES[mode](art, data, inks, plain(unit))
+    panel = ('', 0, 0, WIDTH, height, art.paint(0), art.paint(1))
+    report = S.assemble_checked(name, WIDTH, height, [panel], rules=art.rules)
+    pdf = Path('figures') / (name+'.pdf')
+    layout = layout_guard.check(pdf, pdf.with_suffix('.svg'), WIDTH)
+    record = dict(mode=mode, palette=palette, inks=inks, unit=unit, totals=data.totals, **vars(data),
+                  design=design, source_sha256=S.sha(source), script_sha256=S.sha(__file__),
+                  figure_sha256={ext: S.sha(pdf.with_suffix(ext)) for ext in ['.pdf', '.svg', '.png']},
+                  matplotlib=S.mpl.__version__)
+    for tag, payload in [('layout', layout), ('composition', record)]:
+        (Path('lab-notebook')/f'{name}-{tag}.json').write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False)+'\n', encoding='utf8')
+    if not layout['ok'] or layout['review']:
+        raise ValueError(f'Inspect lab-notebook/{name}-layout.json and adjust the labels or dimensions')
+    return report
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    cli.add_argument('csv', type=Path)
+    cli.add_argument('--name', required=True)
+    cli.add_argument('--mode', choices=MODES, required=True)
+    cli.add_argument('--unit', default='Units')
+    cli.add_argument('--palette', choices=SWATCHES)
+    args = cli.parse_args()
+    try:
+        result = render(args.csv, args.name, args.mode, args.unit, args.palette)
+    except (ValueError, OSError, csv.Error) as exc:
+        cli.error(str(exc))
+    print(args.name, 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])

@@ -144,6 +144,8 @@ python scripts/render.py all --out build
 
 ### 检查新图
 
+用户数据的命令和输入表见[柱状图](references/bars.md)、[组成与转移](references/composition.md)、[多来源矩阵](references/profile-matrix.md)和[分布](references/distribution.md)。批量交付时按[整组审校](references/series-review.md)准备清单，运行 `python scripts/batch_review.py plan.json --out lab-notebook/review-01`，核对计数与分面并查看实际渲染。
+
 新图可用 `assemble_checked` 拼版，或在导出后运行下方命令。[验收清单](references/style-check.md)从输入和设计生成，核对原始色值、标签、数字及内嵌图像指纹。用 `bindings` 按 SVG 对象 ID 进一步核对数据标签、区间端点和条形顶点。未登记的对象仍需独立复核。
 
 ```sh

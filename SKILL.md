@@ -1,6 +1,6 @@
 ---
 name: scientific-figures
-description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for statistical plots, set intersections, waterfall charts, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研选图、韦恩图、UpSet、瀑布图、科学配色、机制示意、组图拼版和投稿前审校。
+description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for bar charts, compositions, distributions, statistical plots, set intersections, waterfall charts, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研选图、柱状图、堆叠柱、流图、雨云图、矩阵图、韦恩图、UpSet、瀑布图、科学配色、机制示意、组图拼版和投稿前审校。
 ---
 
 # 科研绘图与主图拼版
@@ -11,6 +11,12 @@ description: Create, refine and review reproducible scientific figures from data
 - 以当前 `SKILL.md` 所在目录定位 `scripts/`、`references/` 和 `requirements.txt`。在用户项目中保存代码、图件与记录。安装目录可以只读，工作目录可以在别处。
 - 使用当前环境提供的文件、代码执行和图像查看工具。已有 R、Python 或专业矢量工作流时优先沿用。若无法运行代码，交付可运行脚本和所需输入说明。若无法查看图像，明确哪些图件尚未目视复核。
 - 仅在重绘随附示例时调用 [render.py](scripts/render.py)，按需选择 `quant`、`microscopy`、`tissue`、`dense` 或 `all`。依赖和命令见[复现方法](references/production.md)。处理用户数据时按字段、实验设计与输出尺寸改写项目脚本。
+
+## 先决定每幅图让读者查哪个量
+
+- 先看原表的独立单位、分母、量纲、零点和对应关系，再决定图型。用户明确要柱状图且量有合理零点时，直接画柱。总量用单柱，处理与条件交叉用并列柱，独立重复可叠原始点和定义明确的误差，有正负变化用发散横柱。参见[柱图](references/bars.md)。没有误差资料不补误差。
+- 组成和对象去向分别看[堆叠柱与转移](references/composition.md)，个体与分布看[雨云、山脊与直方图](references/distribution.md)，同一指标跨来源看[同尺度柱列、热图与聚类](references/profile-matrix.md)。区间本身是问题时保留估计和区间，配对数据保留个体对应。只有汇总数时不造路径、原始点或检验。
+- 批量任务先列各图的主读数和最小复核单位，按[整组审校](references/series-review.md)排样。相同任务需要可比性时保持同尺度同编码。问题变了就重新选图，不沿用前图的点线、端帽和色卡作为项目默认。重要主图在数据支持时试两种不同的布局，实际渲染后按可读性取舍。
 
 ## 从参考图设计主图
 
@@ -36,6 +42,8 @@ description: Create, refine and review reproducible scientific figures from data
 - 检查轴限能否容纳全部区间和分箱，包括重抽样尾部。缩小时核对近零条形、缺测、端帽和零线。多系列在同一横坐标遮挡时，优先尝试同刻度分行，保留真实坐标。用 `uses` 的可选 `fill` 检查组内符号串色。文字和分面号之间留出间隔。
 - 试色、精修或交付分层母版时先看[精修与打样](references/finishing.md)。用 `appearance` 分别锁定关键图元和图例的颜色、线宽、虚线或字号。纯试色用 `--recolor-of` 核对布局。查看真实图件的灰度校样和文字穿线预警，必要时同时验证色觉模拟与实编副本。
 
+- 多图交付再运行 [batch_review.py](scripts/batch_review.py)。单独核对图注计数、分面归属和真实取值。查看整组缩略图与原尺寸矢量，记录重复是否有理由，以及最密处、灰度和色觉校样的修改与复看结果。脚本只提示重复，审美判断须看成图。
+
 ## 图面规范
 
 - 从专业绘图库输出原始矢量底图。数据驱动的分布、边缘图、区间和统计值均由同一输入计算。先锁定底图，再单独叠加分面号、显著性括号、比例尺或引线。需要改数据表达时返回代码重导。保留底图和标注原件，最终拼版直接调用已导出的文件。
@@ -49,7 +57,7 @@ description: Create, refine and review reproducible scientific figures from data
 - 在项目 lab-notebook 下独立记录输入版本和哈希、许可、分析脚本、软件版本、随机种子、剔除与缺失、统计选择、每轮渲染问题及修改。敏感数据保留在授权位置并用受控索引引用。没有数据时仅在可用样例的任务中使用明示的模拟数据，禁止把截图反推当原始数据。
 
 ## 按证据类型作图
-- 定量图一律由原始数据经代码生成。用 R/ggplot2 或 Python/Matplotlib，优先展示个体、配对、效应和区间。标出轴、刻度、单位、图例、独立 n、检验、精确 P 或校正值及必要显著性符号。图注交代单双侧、区间算法、多重比较族和符号。重复测量、切片及细胞不能冒充独立受试者。没有推断设计时不添加检验。
+- 定量图一律由原始数据经代码生成。用 R/ggplot2 或 Python/Matplotlib，数量和水平保留零基线，分布保留个体，配对保留对应，推断保留效应和区间。标出轴、刻度、单位、图例、独立 n、检验、精确 P 或校正值及必要显著性符号。图注交代单双侧、区间算法、多重比较族和符号。重复测量、切片及细胞不能冒充独立受试者。没有推断设计时不添加检验。
 - 热图用 ComplexHeatmap 或可复现的矩阵绘制，保留矩阵、变换、聚类距离、连接方式、行列序、色条与截断。单细胞或空间图可用 Scanpy、Squidpy，锁定坐标、方向、配准及跨组色域。网络用 NetworkX、igraph 或 Cytoscape，存边表、节点坐标、筛边规则，明确方向与权重，不从关联推断因果。
 - 病理影像优先 QuPath、Fiji、napari 或可追溯像素脚本。保留原图与 ROI 坐标、通道、倍率和校准依据。比例尺按原始像素间距计算，缺失时只标像素。裁切、增强和拼接在图注披露，原像素与矢量标注分层。
 - 机制、流程与架构按事实或假说建立对象和连接清单，用可编辑矢量路径、Inkscape、Illustrator 或许可允许的 BioRender 素材，注明素材来源。区分已验证和假设连线。如需原生 AI 或 PPTX，先核对可用的编辑工具，单独验证可编辑性。避免 HTML 画架构和流程。

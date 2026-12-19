@@ -111,7 +111,7 @@ def group_colors(labels, palette=None, color_map=None, highlight=None):
         k: palettes[card][accent if k == highlight else neutral] for k in labels})
 
 
-def _candidate(card, labels, cvd, flow):
+def _candidate(card, labels, cvd, flow, lines=False):
     """Score an ordered subset of one categorical card."""
     from itertools import permutations
     import numpy as np
@@ -122,8 +122,17 @@ def _candidate(card, labels, cvd, flow):
     if len(set(labels)) != len(labels) or any(not s.strip() or s != s.strip() or not s.isprintable() for s in labels):
         raise ValueError('Supply distinct, complete names with no surrounding whitespace')
     swatches = palettes[card]
-    # Screen solid marks, the default main bars and flow ribbons separately.
-    samples = [swatches] + [[paper_mix(card, ink, pct) for ink in swatches] for pct in (80, 60)]
+    # Fine lines need contrast against the page in addition to distinct neighbours.
+    if lines:
+        swatches = [ink for ink in swatches if 1.05 / (luminance(ink) + .05) >= 3]
+        strong = [ink for ink in swatches if 1.05 / (luminance(ink) + .05) >= 4.5]
+        if len(strong) >= len(labels):
+            swatches = strong
+        if len(swatches) < len(labels):
+            raise ValueError('Too few inks with 3:1 contrast on white. Try a darker card or split the panel')
+    samples = [swatches]
+    if not lines:
+        samples.extend([paper_mix(card, ink, pct) for ink in swatches] for pct in (80, 60))
     rgb = np.array([[list(bytes.fromhex(c[1:])) for c in row] for row in samples], dtype=np.uint8)
     modes = ['gray'] + (['deuteranomaly', 'protanomaly'] if cvd else [])
     views = np.stack([rgb] + [simulate(rgb, mode) for mode in modes]).astype(int)
@@ -143,15 +152,17 @@ def _candidate(card, labels, cvd, flow):
     return score(chosen), dict(palette=card, colors=dict(zip(labels, (swatches[i] for i in chosen))))
 
 
-def propose(card, labels, cvd=False, flow=False):
+def propose(card, labels, cvd=False, flow=False, *, lines=False):
     """Use a chosen card or compare discrete cards for an unlocked flow."""
+    if lines and flow:
+        raise ValueError('Choose line or ribbon screening separately')
     if card is None and not flow:
         raise ValueError('Choose --palette for a category key, or --flow for matched transitions')
     if flow and not 2 <= len(labels) <= 4:
         raise ValueError('A flow needs two to four states')
     cards = [card] if card is not None else [
         name for name, tones in palettes.items() if name != 'Bathymetry' and len(tones) >= len(labels)]
-    options = (_candidate(name, labels, cvd, flow) for name in cards)
+    options = (_candidate(name, labels, cvd, flow, lines) for name in cards)
     return max(options, key=lambda item: item[0])[1]
 
 
@@ -159,13 +170,14 @@ if __name__ == '__main__':
     import argparse
     cli = argparse.ArgumentParser(description='Propose a single-card key for named categories, then inspect the rendered plots.')
     cli.add_argument('--palette', choices=palettes, help='Required unless comparing cards for a flow')
+    cli.add_argument('--lines', action='store_true', help='Choose small marks with at least 3:1 contrast on white')
     cli.add_argument('--flow', action='store_true', help='Also compare source ribbons with other destination nodes')
     cli.add_argument('--labels', nargs='+', required=True, help='All names in display order, including groups omitted in subsets')
     cli.add_argument('--out', required=True, type=Path)
     cli.add_argument('--cvd', action='store_true', help='Include optional simulated views (requires colorspacious)')
     args = cli.parse_args()
     try:
-        key = propose(args.palette, args.labels, args.cvd, args.flow)
+        key = propose(args.palette, args.labels, args.cvd, args.flow, lines=args.lines)
         with args.out.open('x', encoding='utf8') as f:
             json.dump(key, f, ensure_ascii=False, indent=2)
             f.write('\n')

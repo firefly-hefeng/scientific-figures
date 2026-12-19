@@ -290,11 +290,10 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
     counts = {len(r['points']) for r in data}
     shared_n = raw and len(counts) == 1
     labels = series if series != [''] else []
-    if main and raw:
+    if main and raw and not categories_only:
         # 每个系列跨类别的样本量都固定时，读者只需在图例核对一次。
         by_series = [{len(r['points']) for r in data if r['series'] == label} for label in series]
         shared_n = all(len(ns) == 1 for ns in by_series)
-        labels = [s or 'Sample' for s in series]
         if shared_n:
             labels = [f'{label} (n = {next(iter(ns))})' for label, ns in zip(labels, by_series)]
     title = plain(unit)
@@ -308,7 +307,14 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
     if not bottom_unit:
         art.text('unit', 2., 5., title, width - 4., True, ha='left', size=S.HEADING)
     top = 2. if bottom_unit and not labels else 10.
-    if labels or estimates:
+    if main and categories_only and shared_n:
+        # No series is encoded. Keep the denominator without inventing a legend entry.
+        count = f"n = {next(iter(counts))} per bar"
+        span = font_width(count, S.LABEL, False)
+        if width - span < 8 + font_width(title, S.HEADING, True):
+            top += 6.
+        art.text('shared-n', width-2., top-5.1, count, span+1., ha='right')
+    if labels or (estimates and not main):
         sizes = [font_width(label, S.LABEL, False) + 10. for label in labels]
         sample_width = font_width('Sample', S.LABEL, False) + 8. if estimates and not main else 0.
         start = width - sum(sizes) - sample_width
@@ -524,11 +530,14 @@ def render(path, name, unit, *, palette=None, width=None, horizontal=False, erro
     categories_only = series == ['']
     signed = categories_only and any(r['value'] < 0 for r in data)
     labels = [r['category'] for r in data] if categories_only else series
-    if categories_only and (signed or error) and (color_map is not None or highlight is not None):
-        raise ValueError('Map named series or nonnegative summary categories only')
+    if categories_only and signed and (color_map is not None or highlight is not None):
+        raise ValueError('Map named series or categories with nonnegative values only')
     mapping = group_colors(labels, palette, color_map, highlight)
     if mapping:
         palette = mapping['palette']
+    if palette is None and edition == 'main' and error:
+        # Keep unnamed replicates in one ink. Grey is available by explicit choice.
+        palette = 'Canopy' if len(series) >= 3 else 'Estuary'
     if palette is None and edition == 'main' and not strict_colors and not error:
         palette = 'Garnet' if signed else 'Canopy' if len(series) >= 3 else 'Estuary'
     palette = palette or ('Pollen' if error else 'Estuary')

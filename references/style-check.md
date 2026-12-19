@@ -30,6 +30,8 @@ python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/co
 
 [palettes.py](../scripts/palettes.py) 从指定单卡的全部不重复排列中提出一版供试印的配色，按输入顺序看相邻关系。原色、80% 填色和 60% 流带分别在彩色与灰度下比较。已安装 colorspacious 时可在第一条命令加 `--cvd`，把两种色觉模拟一同纳入。每对色以三个 sRGB 通道中最大的绝对差作为筛查值，先最大化所有视图中最难区分的一对，再提高相邻色差和整体间隔。平局按卡内顺序取第一组。它没有看到你的实际叠加、字号和面积，不能代替渲染。序列和有方向的数值使用专用色阶。
 
+白底曲线、小点和窄线段另用 `python /path/to/skill/scripts/palettes.py --palette Garnet --lines --labels West East --out traces.json`。先筛掉与白底对比度低于 3∶1 的原色。达到 4.5∶1 的原色足够时，优先在其中按实色间距选配。可加 `--cvd`。这是本工具的试印起点，深底、文字和原始影像另核。色数不足时改用深色卡、拆面或自行明确分配形状和线型。已有名称表时先核对原色，保持原有语义。浅色可加深色轮廓，必要时整组调整并复验。流带单独用 `--flow`。
+
 流图的浅色带直接接触其他状态的深色节点。用 `python /path/to/skill/scripts/palettes.py --flow --labels Laminar Mixed Turbulent --out flow.json` 额外比较 60% 来源色与 100% 目标色，两个方向都查。未指定卡时只在这一步比较有足够颜色的分类卡，跳过有序的 Bathymetry，最后仍只选一张。支持 2–4 个状态，允许搭配 `--cvd` 或指定 `--palette`。已有约定时复用原表，不能为单幅图擅自调换既有色义。
 
 也可以手工给出完整的 UTF-8 文件，例如

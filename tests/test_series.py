@@ -71,7 +71,8 @@ class SeriesTests(unittest.TestCase):
                                'Rate (Hz)', '--error', 'sd', '--estimate-digits', '1', '--strict-colors')
             self.assertTrue(bars['strict_colors'])
             self.assertFalse(bars['tints'])
-            self.assertEqual(marks['item0_item1_series-0']['text'], 'Sample (n = 3)')
+            self.assertEqual(marks['item0_item1_shared-n']['text'], 'n = 3 per bar')
+            self.assertNotIn('item0_item1_series-0', marks)
             self.assertEqual(marks['item0_item1_bar-1-0-estimate']['text'], '7.0 ± 2.0')
             self.assertEqual(sum('-rep-' in k for k in marks), 6)
 

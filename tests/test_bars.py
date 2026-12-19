@@ -337,6 +337,22 @@ class BarTests(unittest.TestCase):
         self.assertEqual([row['fill'] for row in self.audit('Subset')['rows']],
                          [key['colors']['Batch B'], key['colors']['Batch A']])
 
+    def test_unnamed_replicates_use_one_ink_or_the_project_key(self):
+        data = self.sample('category,value,replicate\nB,4,b1\nB,5,b2\nB,6,b3\nA,1,a1\nA,3,a2')
+        key = Path('groups.json')
+        inks = {'A': '#8D2F25', 'B': '#3E608D', 'C': '#4E1945'}
+        key.write_text(json.dumps(dict(palette='Garnet', colors=inks)), 'utf8')
+        for name, extra, points in [('Solo', {}, ['#257D8B']*2),
+                                    ('Grey', {'palette': 'Pollen'}, ['#DDDDDD']*2),
+                                    ('Mapped', {'color_map': key}, [inks['B'], inks['A']])]:
+            bars.render(data, name, 'Yield', error='sd', **extra)
+            rows = self.audit(name)['rows']
+            self.assertEqual([r['point_fill'] for r in rows], points)
+            self.assertEqual([r['n'] for r in rows], [3, 2])
+            labels = json.loads(Path(f'lab-notebook/rules/{name}.json').read_text('utf8'))['labels']
+            self.assertNotIn('Sample', labels)
+            self.assertTrue({'n=3', 'n=2'}.issubset(labels))
+
     def test_reject_ambiguous_keys_and_repeated_highlight_legend(self):
         key = Path('key.json')
         for table in ('{"A":"#257D8B","A":"#ED8D5A"}', '{"A":"#257D8B","B":"#257d8b"}',
@@ -368,6 +384,17 @@ class BarTests(unittest.TestCase):
             propose(None, names)
         with self.assertRaises(ValueError):
             propose(None, names+['a', 'b'], flow=True)
+
+    def test_line_inks_are_screened_against_paper(self):
+        from palettes import luminance
+        labels = ["North", "East", "South"]
+        key = propose("Garnet", labels, lines=True)
+        self.assertEqual(list(key["colors"]), labels)
+        self.assertTrue(all(1.05 / (luminance(c) + .05) >= 4.5 for c in key["colors"].values()))
+        with self.assertRaisesRegex(ValueError, "contrast"):
+            propose("Porcelain", labels, lines=True)
+        with self.assertRaises(ValueError):
+            propose("Garnet", labels, flow=True, lines=True)
 
     def test_highlight_legend_and_signed_value_ink(self):
         bars.render(INPUTS/'bars_grouped.csv', 'Highlight', 'Yield (%)', edition='main', highlight='Batch B')

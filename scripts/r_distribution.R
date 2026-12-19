@@ -16,7 +16,7 @@ distribution_rows <- function(data, card, opts) {
   n <- tabulate(data$i)
   if (length(groups) > min(6L, length(card)) || max(n) > 250L)
     stop("Use 1-6 groups, one ink per group, and at most 250 observations per group")
-  fills <- if (is.null(opts$colors)) card[seq_along(groups)] else opts$colors[groups]
+  fills <- if (is.null(opts$colors)) card[seq_along(groups)] else figure_colours(opts, groups)
   if (anyNA(fills) || anyDuplicated(fills) || !all(fills %in% card))
     stop("Supply a distinct ink from one palette for each group")
   key <- data.frame(i = seq_along(n), group = groups, n = n, fill = unname(fills))
@@ -24,15 +24,9 @@ distribution_rows <- function(data, card, opts) {
 }
 
 distribution_theme <- function(font) {
-  ggplot2::theme_classic(base_family = font, base_size = 9) +
-    ggplot2::theme(
-      axis.line = ggplot2::element_line(linewidth = .28),
-      axis.ticks = ggplot2::element_line(linewidth = .26),
-      axis.ticks.length = grid::unit(1, "mm"),
-      axis.text = ggplot2::element_text(colour = "black", size = 8.7),
-      axis.title = ggplot2::element_text(size = 9.4),
-      plot.margin = ggplot2::margin(1.8, 2, 1.3, 1.5, unit = "mm"),
-      legend.position = "none")
+  sizes <- list(label = 8.7, heading = 9.4, panel = 10.5)
+  figure_theme(list(font = font, axis_pt = .60, sizes = sizes)) +
+    ggplot2::theme(legend.position = "none")
 }
 
 distribution_axis <- function(limits, n) {

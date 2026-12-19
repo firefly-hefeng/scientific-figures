@@ -76,7 +76,7 @@ class CompositionTests(unittest.TestCase):
         self.assertFalse(layout['review'])
         self.assertEqual(layout['size_mm'][0], 180)
         self.record = json.loads(Path('lab-notebook/Sample-composition.json').read_text('utf8'))
-        self.assertEqual(self.record['edition'], options.get('edition', 'detail'))
+        self.assertEqual(self.record['edition'], options.get('edition', 'main') or 'detail')
 
     def coords(self, name):
         path = self.elements['item0_item0_'+name].find('{*}path')
@@ -110,7 +110,7 @@ class CompositionTests(unittest.TestCase):
                              marks[f'item0_item0_g0-s{index}']['fill'])
 
     def test_stacked_counts_and_true_zero(self):
-        self.draw(EXAMPLES/'composition_counts.csv', 'count')
+        self.draw(EXAMPLES/'composition_counts.csv', 'count', edition='detail')
         self.assertEqual(self.number('total-2'), '273')
         self.assertNotIn('item0_item0_g4-s4', self.elements)
         self.assertEqual(self.number('g4-s4-share'), '0')
@@ -118,7 +118,7 @@ class CompositionTests(unittest.TestCase):
         self.assertAlmostEqual(max(y)-min(y), 78*94/300, places=5)
 
     def test_no_lost_counts_or_inflation_of_small_bars(self):
-        self.draw(self.table('group,A,B\nI,1,9999\nJ,25,89'), 'count')
+        self.draw(self.table('group,A,B\nI,1,9999\nJ,25,89'), 'count', edition='detail')
         self.assertEqual(self.number('g0-s0-n'), '1')
         self.assertEqual(self.number('g0-s1-n'), '9999')
         _, y = self.coords('g0-s0')
@@ -141,7 +141,7 @@ class CompositionTests(unittest.TestCase):
                                    places=5)
 
     def test_fraction_uses_own_denominator(self):
-        self.draw(self.table('group,One,Two\nA,2,1\nB,2,4'), 'percent')
+        self.draw(self.table('group,One,Two\nA,2,1\nB,2,4'), 'percent', edition='detail')
         xs = [self.coords(f'g{j}-s0')[0] for j in range(2)]
         self.assertAlmostEqual((max(xs[0])-min(xs[0]))/(max(xs[1])-min(xs[1])), 2., places=5)
         self.assertEqual([self.number(f'total-{j}') for j in range(2)], ['3', '6'])
@@ -168,7 +168,7 @@ class CompositionTests(unittest.TestCase):
         self.assertAlmostEqual(max(xs)-min(xs), self.record['design']['full_width_mm']/3000, places=5)
 
     def test_absent_state_has_no_denominator(self):
-        self.draw(self.table('id,A,B,C\nx,K,L,L\ny,L,L,K\nz,K,L,L'), 'flow')
+        self.draw(self.table('id,A,B,C\nx,K,L,L\ny,L,L,K\nz,K,L,L'), 'flow', edition=None)
         self.assertTrue(self.record['legacy_flow'])
         self.assertEqual(self.number('cell-1-0-1-undefined'), '–')
         self.assertNotIn('item0_item0_node-1-0', self.elements)

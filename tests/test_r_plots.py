@@ -15,6 +15,10 @@ import pymupdf as pdf
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import r_plots
+
+
 CLI = [sys.executable, '-B', str(ROOT / 'scripts/r_plots.py')]
 INPUTS = ROOT / 'references/inputs'
 LIBS = {'heatmap': ['ComplexHeatmap'], 'upset': ['ComplexHeatmap'],
@@ -60,7 +64,7 @@ class RPlots(unittest.TestCase):
             self.rows = list(csv.DictReader(f))
         book = self.out / 'lab-notebook'
         figures = self.out / 'figures'
-        for name in ('Fig-style', 'Fig-layout'):
+        for name in ('Fig-style', 'Fig-layout', 'Fig-print'):
             report = json.loads((book / (name + '.json')).read_text('utf8'))
             self.assertTrue(report['ok'], report['errors'])
         self.plan = json.loads((book / 'plan.json').read_text('utf8'))
@@ -171,6 +175,59 @@ class RPlots(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('Duplicate object ID', proc.stdout)
         self.assertFalse(list(self.out.rglob('Fig.*')))
+
+    def test_custom_ggplot_from_other_directory(self):
+        for pkg in ('ggplot2', 'svglite', 'systemfonts', 'jsonlite'):
+            if self.packages[pkg] == 'missing':
+                self.skipTest(f'{pkg} is unavailable')
+        inks = {'Alpha': '#8D2F25', 'Beta': '#3E608D', 'Gamma': '#4E1945'}
+        (self.temp / 'key.json').write_text(json.dumps(dict(palette='Garnet', colors=inks)), 'utf8')
+        subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/studio.py'),
+                        '--style-out', 'style.json', '--color-map', 'key.json'], cwd=self.temp, check=True)
+        script = self.temp / 'custom.R'
+        script.write_text('''
+if (.Platform$OS.type == "windows") stopifnot(nzchar(Sys.getenv("PROCESSOR_ARCHITECTURE")))
+library(ggplot2)
+original <- theme_get()
+source(commandArgs(trailingOnly = TRUE)[1], encoding = "UTF-8")
+s <- figure_style("style.json")
+d <- data.frame(batch = c("Beta", "Alpha"), x = c(1, 2), y = c(1, 2))
+inks <- figure_colours(s, d$batch)
+stopifnot(identical(unname(inks), c("#3E608D", "#8D2F25")),
+          identical(figure_colours(s, "Beta"), inks["Beta"]),
+          inherits(try(figure_colours(s, "Absent"), silent = TRUE), "try-error"))
+p <- ggplot(d, aes(x, y, colour = batch)) +
+  geom_point(size = 2) + scale_colour_manual(values = inks) +
+  figure_text(s, aes(label = batch), nudge_y = .15, role = "readout") +
+  scale_x_continuous(NULL, limits = c(.5, 2.5), breaks = 1:2, labels = c("Start", "Finish")) +
+  scale_y_continuous("Count", limits = c(0, 3), breaks = 0:3) +
+  figure_theme(s, angle = 35) + theme(legend.position = "none")
+set.seed(18)
+seed <- .Random.seed
+previous <- ggplot()
+set_last_plot(previous)
+figure_export(p, s, "New figures", 89, 57, labels = c("Count", 0:3, "Start", "Finish", d$batch),
+              evidence = d)
+stopifnot(identical(theme_get(), original), identical(seed, .Random.seed),
+          identical(last_plot(), previous), dev.cur() == 1)
+''', 'utf8')
+        r_plots.run(r_plots.rscript(None), script, str(ROOT / 'scripts/r_style.R'), self.temp)
+        self.assertFalse((self.temp / 'Rplots.pdf').exists())
+        args = ('--custom', str(self.out), '--name', 'Fig')
+        result = invoke(self.temp, *args)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        book = self.out / 'lab-notebook'
+        plan = json.loads((book / 'plan.json').read_text('utf8'))
+        self.assertEqual(plan['colors'], inks)
+        printed = json.loads((book / 'Fig-print.json').read_text('utf8'))
+        self.assertTrue(printed['ok'], printed)
+        self.assertAlmostEqual(printed['min_pt'], 8, delta=.01)
+        svg = ET.parse(self.out / 'figures/Fig.svg')
+        labels = {t.text: t for t in svg.findall('.//{*}text')}
+        self.assertIn('rotate(-35', labels['Start'].get('transform', ''))
+        for group in ('Alpha', 'Beta'):
+            self.assertIn(inks[group], labels[group].get('style'))
+        self.assertNotEqual(invoke(self.temp, *args).returncode, 0)
 
 
 if __name__ == '__main__':

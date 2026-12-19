@@ -279,7 +279,7 @@ class ProfileTests(unittest.TestCase):
     def test_output_positions_sign_and_annotation_checks(self):
         self.read()
         for view in ('heat','bars','cluster'):
-            report = pm.render(self.csv, view, view)
+            report = pm.render(self.csv, view, view, edition='detail')
             svg = Path(f'figures/{view}.svg')
             rules = json.loads(Path(f'lab-notebook/rules/{view}.json').read_text('utf8'))
             self.assertEqual(rules['edition'], 'detail')

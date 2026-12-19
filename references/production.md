@@ -4,6 +4,43 @@
 
 新图遵循[实际栏宽与字号检查](style-check.md)。[R 绘图入口](r-plots.md)可读取用户表格。下方的四套历史组图固定使用原有字号，以便复核旧稿。旧版 `scripts/examples/` 中的早期案例同样只供复现，重新设计时应采用新图规范。
 
+### 一篇稿件共用一份设置
+
+先定栏宽和字体。选一套主色与形状，把全部组名登记在[配色表](style-check.md#按名称复用项目配色)，包括暂时未绘出的组。用 [studio.py](../scripts/studio.py) 在项目目录生成新文件，保留原始名称表。无分类数据可改用 `--palette Garnet`。有中文时先检查两端已安装的黑体和字形，用 `--font` 指定同一字族。
+
+```sh
+python /path/to/skill/scripts/studio.py --style-out style.json --color-map groups.json
+```
+
+设置记录字体、四级字号、原色、按名称的颜色、输入色表摘要、轴宽、点径和端帽全宽。换顺序或筛子集照原名查色，禁用按位置循环配色。将同一文件交给 [R 的图层](r-plots.md)和自写 Python 脚本。内置脚本保留各自适合图型的几何，支持 `--color-map` 的入口传原始 `groups.json`。其他专业软件手工落实相同设置，按最终成图[复验](series-review.md)。
+
+### 自写 Matplotlib 或叠加专业库
+
+下例假定项目已从原表准备位置 `x`、每组值 `values`、组名 `groups`、每组符号 `markers`、类名 `names`、整数刻度 `yticks` 和纵轴名 `unit`。将技能的 `scripts` 加入该项目脚本的导入路径。预先列出所有可见文字及次数，包括图例与重复刻度。按任务选择几何，示例适用于独立类别的逐组点。
+
+```python
+import studio
+
+with studio.publication("style.json") as s:
+    fig, ax = studio.plt.subplots(figsize=(89/25.4, 66/25.4), layout="constrained")
+    ax.set_label("Measurements")
+    for group in groups:
+        ax.plot(x, values[group], linestyle="none", marker=markers[group],
+                color=s["colors"][group], label=group)
+    ax.set(xticks=x, xticklabels=names, yticks=yticks, ylabel=unit)
+    ax.legend()
+    studio.export_checked(fig, "figures/Fig1", s,
+                          labels=[*names, *yticks, unit, *groups])
+```
+
+在局部环境中创建画布、画图并导出，退出后恢复先前的 Matplotlib 样式。独立图也可用 `publication(palette="Garnet")`。类别名挤压时尝试 35°、45°、55°、60°，优先能分离的浅角。手排或日期轴可传 `auto_angle=False` 并自行测字。无法放下时先换行、转置或拆面。使用 `scatter` 时面积单位是平方点，使用 `errorbar` 时传入的 `capsize` 是端帽全宽的一半。导出产生同名 SVG、PDF、300 dpi PNG 和检查 JSON。检查失败时保留现场，修订时换新文件名。用预定的 `bindings`、`appearance` 和 `tints` 做[对象检查](style-check.md)，同卡组别对调需单独核对。机器无法替作者确认图例摆位和数据含义。
+
+拼版使用 `studio.assemble_checked`，按毫米布置，完成后同样复查字体、8 pt 下限与版面。批准多字族时可传 `fonts=[...]`，须分别核对各字族的字符覆盖。无文字的单独底图仅核验可用的图形与版面项目。另行插入稿件时，按新的实际宽度再验。
+
+### 将反馈保留给下一次调用
+
+维护时先区分能跨数据集复用的决定、针对某类几何的条件，以及仅本稿的偏好。共性规则在主入口和共用实现各有落点。图型相关的修正在相应的绘图函数生效，说明触发条件和保留旧版的方法。换一份未参与修改的数据直接运行默认入口，再造一个应被拦截的错误，确认独立安装也能识别。只发布通用规则、实现和无敏感信息的测试。用户参考原件、实验表及人工复核记录留在获准的工作区。
+
 ## 复现随附示例
 
 使用可访问技能文件的 Python 3.11 独立环境。将下列两个路径替换为技能目录和项目内的新目录或空目录。安装依赖后可以离线绘图。只需运行一张时，将 `all` 改成表内参数。

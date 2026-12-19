@@ -42,9 +42,23 @@ def _runs(span):
     yield glyphs[start:]
 
 
+def _band(direction, span, origins):
+    """Conservative extent perpendicular to a slanted baseline, in page points."""
+    dx, dy = direction
+    up, down = span['ascender'], -span['descender']
+    if not dx or not dy or up <= 0 or down < 0 or span['size'] <= 0:
+        return None
+    # PDF texttrace uses an em box, SVG extraction can include full ascenders
+    # and descenders. Cover both and any baseline shifts within a Cairo run.
+    unit = span['size'] * max(1., 1. / (up + down))
+    offsets = [dx*y - dy*x for x, y in origins]
+    return tuple(direction), min(offsets) - unit*up, max(offsets) + unit*down
+
+
 def screen(page):
     """Use distinct text spans. Box intersections are leads for visual review."""
-    spans, chars, small, edge, outside = [], [], [], [], []
+    spans, chars, small, edge, outside, clipped = [], [], [], [], [], []
+    frame = page.rect + (-.2, -.2, .2, .2)
     families, sizes = Counter(), Counter()
     for span in page.get_texttrace():
         if span['type'] == 3 or span['opacity'] == 0:
@@ -61,17 +75,24 @@ def screen(page):
                 box |= pdf.Rect(char[3])
             item = dict(text=text[:80], pt=round(span['size'], 2),
                         box_pt=[round(x, 2) for x in box])
-            spans.append((box, item))
+            band = _band(span['dir'], span, (c[2] for c in run))
+            spans.append((box, item, band))
             if span['size'] < 8 - .01:
                 small.append(item)
             if not page.rect.intersects(box):
                 outside.append(item)
-            elif not (page.rect + (-.2, -.2, .2, .2)).contains(box):
+            elif not frame.contains(box):
                 edge.append(item)
+                # A font's ascender can extend past the page without losing ink.
+                # A non-space glyph centred beyond the page is a stronger signal.
+                if any(not chr(c[0]).isspace() and
+                       not frame.contains(pdf.Point((c[3][0]+c[3][2])/2, (c[3][1]+c[3][3])/2))
+                       for c in run):
+                    clipped.append(item)
     return letters(''.join(chars)), dict(
         text_spans=len(spans), font_spans=dict(families), size_spans=dict(sizes),
-        min_pt=min((s['pt'] for _, s in spans), default=None),
-        small=small, edge=edge, outside=outside, overlaps=intersections(spans),
+        min_pt=min(sizes, default=None),
+        small=small, edge=edge, outside=outside, clipped=clipped, overlaps=intersections(spans),
         line_crossings=line_crossings(page, spans))
 
 
@@ -79,7 +100,8 @@ def line_crossings(page, spans):
     """Flag long, solid orthogonal strokes crossing the interior of a text span."""
     hits = []
     for drawing in page.get_drawings():
-        if drawing['type'] != 's' or (drawing.get('dashes') or '').replace(' ', '') not in ('', '[]0'):
+        if (drawing['type'] != 's' or drawing.get('stroke_opacity') == 0 or
+                (drawing.get('dashes') or '').replace(' ', '') not in ('', '[]0')):
             continue
         for segment in drawing['items']:
             if segment[0] != 'l':
@@ -91,7 +113,7 @@ def line_crossings(page, spans):
             axis = int(dy > dx)
             lo, hi = sorted([a[axis], b[axis]])
             pos = a[1-axis]
-            for box, entry in spans:
+            for box, entry, _ in spans:
                 low, high = box[1-axis], box[3-axis]
                 if not low + .18*(high-low) < pos < high - .18*(high-low):
                     continue
@@ -104,13 +126,18 @@ def line_crossings(page, spans):
 def intersections(spans):
     overlaps = []
     active = []
-    for r, entry in sorted(spans, key=lambda a: a[0].x0):
-        active = [(q, item) for q, item in active if q.x1 > r.x0 + .25]
-        for q, item in active:
+    for r, entry, band in sorted(spans, key=lambda a: a[0].x0):
+        active = [row for row in active if row[0].x1 > r.x0 + .25]
+        for q, item, other in active:
             inter = q & r
             if inter.width > .25 and inter.height > .25:
+                # Axis-aligned bounding boxes overlap across adjacent angled
+                # ticks. Suppress only when parallel text bands have clear air.
+                if (band and other and band[0] == other[0] and
+                        (band[2] + .25 < other[1] or other[2] + .25 < band[1])):
+                    continue
                 overlaps.append([item, entry])
-        active.append((r, entry))
+        active.append((r, entry, band))
     return overlaps
 
 
@@ -126,10 +153,28 @@ def screen_svg(art):
                         continue
                     box = pdf.Rect(span['bbox'])
                     item = dict(text=span['text'][:80], box_pt=[round(x, 2) for x in box])
-                    spans.append((box, item))
+                    spans.append((box, item, _band(line['dir'], span, [span['origin']])))
                     if not (page.rect + (-.2, -.2, .2, .2)).contains(box):
                         edge.append(item)
     return dict(svg_spans=len(spans), svg_edge=edge, svg_overlaps=intersections(spans))
+
+
+def _svg_families(root):
+    """Explicit family declarations only. CSS inheritance and fallbacks need review."""
+    names = set()
+    for node in root.iter():
+        style = re.search(r'(?:^|;)\s*font-family\s*:\s*([^;]+)', node.get('style', ''), re.I)
+        family = (style[1] if style else node.get('font-family', '')).split(',')[0].strip(' "\'')
+        if family and family.lower() not in ('sans-serif', 'serif', 'monospace', 'inherit', 'system-ui'):
+            names.add(family)
+    return sorted(names)
+
+
+def _family_key(name):
+    """Match common PDF subset and PostScript names, e.g. ABCDEF+Arial-BoldMT."""
+    name = re.sub(r'^[A-Z]{6}\+', '', name)
+    key = re.sub(r'[\s_-]', '', name.casefold())
+    return re.sub(r'(?:ps)?(?:regular|bolditalic|boldoblique|bold|italic|oblique)?(?:mt)?$', '', key)
 
 
 def check(pdf_path, svg_path, width_mm=None):
@@ -158,7 +203,7 @@ def check(pdf_path, svg_path, width_mm=None):
             if abs(size[0] - width_mm * PT) > .1:
                 errors.append('Unexpected plate width')
         actual, metrics = screen(page)
-        fonts = sorted({font[3] for font in page.get_fonts() if font[1] == 'n/a'})
+        fonts = sorted({font[3] for font in page.get_fonts() if font[1] == 'n/a' or font[2] == 'Type3'})
         if fonts:
             review.append('Check unembedded or Type 3 fonts')
     if actual != svg_chars:
@@ -174,10 +219,72 @@ def check(pdf_path, svg_path, width_mm=None):
     if not actual:
         review.append('No extractable text')
     return dict(ok=not errors, errors=errors, review=review, **metrics,
-                fonts_to_review=fonts, size_mm=[round(x / PT, 3) for x in size],
+                fonts_to_review=fonts, svg_families=_svg_families(root),
+                size_mm=[round(x / PT, 3) for x in size],
                 pdf_only=dict(actual - svg_chars), svg_only=dict(svg_chars - actual),
                 pdf_sha256=hashlib.sha256(src).hexdigest(),
                 svg_sha256=hashlib.sha256(art).hexdigest())
+
+
+def _validate_print_options(print_width_mm, min_pt, fonts):
+    for key, value in [('print_width_mm', print_width_mm), ('min_pt', min_pt)]:
+        if key == 'print_width_mm' and value is None:
+            continue
+        if type(value) not in (int, float) or not 0 < value < math.inf:
+            raise ValueError(f'{key} must be a positive number')
+    if fonts is not None and (not isinstance(fonts, list) or not fonts or
+                              not all(isinstance(f, str) and _family_key(f) for f in fonts)):
+        raise ValueError('fonts must be a nonempty list of font family names')
+
+
+def print_report(layout, *, print_width_mm=None, min_pt=8., fonts=None):
+    """Project a check() result to print width. This also accepts saved layout JSON."""
+    _validate_print_options(print_width_mm, min_pt, fonts)
+    source = layout['size_mm'][0]
+    width = print_width_mm if print_width_mm is not None else source
+    scale = width / source
+    minimum = layout['min_pt']
+    errors = list(layout['errors'])
+    review = [s for s in layout['review'] if not s.startswith(
+        ('small (', 'Check unembedded', 'No extractable text'))]
+    # JSON object keys become strings when loading saved measurements.
+    sizes = sorted((float(pt), n) for pt, n in layout['size_spans'].items())
+    small = [dict(source_pt=pt, pt=effective, spans=n)
+             for pt, n in sizes if (effective := round(pt * scale, 3)) < min_pt]
+    if minimum is None:
+        errors.append('No extractable text')
+    if small:
+        errors.append(f'{sum(s["spans"] for s in small)} text spans below {min_pt:g} pt at print width')
+    if layout.get('clipped'):
+        errors.append('Text clipped at PDF page boundary')
+    if layout['fonts_to_review']:
+        errors.append('Unembedded or Type 3 fonts: ' + ', '.join(layout['fonts_to_review']))
+    actual = layout['font_spans']
+    if fonts:
+        allowed = {_family_key(f) for f in fonts}
+        unexpected = sorted(f for f in actual if _family_key(f) not in allowed)
+        if unexpected:
+            errors.append('Unexpected PDF font: ' + ', '.join(unexpected))
+    declared = layout.get('svg_families', [])
+    if declared and {_family_key(f) for f in declared} != {_family_key(f) for f in actual}:
+        review.append('SVG and PDF font families differ. Check fallback or substitution.')
+    return dict(ok=not errors, errors=errors, review=review, source_width_mm=source,
+                print_width_mm=width, scale=scale, source_min_pt=minimum,
+                min_pt=round(minimum * scale, 3) if minimum is not None else None,
+                required_min_pt=min_pt, small=small, font_spans=actual, allowed_fonts=fonts,
+                svg_families=declared, pdf_sha256=layout['pdf_sha256'])
+
+
+def print_check(pdf_path, svg_path, *, print_width_mm=None, min_pt=8., fonts=None):
+    """Audit effective PDF type after proportional placement. Never modify either master."""
+    if not Path(pdf_path).is_file():
+        _validate_print_options(print_width_mm, min_pt, fonts)
+        return dict(ok=False, errors=['PDF missing'], review=[], source_width_mm=None,
+                    print_width_mm=print_width_mm, scale=None, source_min_pt=None, min_pt=None,
+                    required_min_pt=min_pt, small=[], font_spans={}, allowed_fonts=fonts,
+                    svg_families=[], pdf_sha256=None)
+    return print_report(check(pdf_path, svg_path), print_width_mm=print_width_mm,
+                        min_pt=min_pt, fonts=fonts)
 
 
 def main():

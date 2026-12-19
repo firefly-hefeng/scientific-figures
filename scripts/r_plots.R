@@ -25,6 +25,7 @@ if (any(versions == "missing")) stop("Missing R package(s): ", paste(names(versi
 if (!capabilities("cairo")) stop("Need cairo_pdf for an embedded-font PDF")
 cfg <- jsonlite::read_json("code/options.json", simplifyVector = TRUE)
 if (!identical(args, cfg$kind)) stop("Chart and options do not match")
+source("code/r_style.R", encoding = "UTF-8")
 source(file.path("code", cfg$module), encoding = "UTF-8")
 data <- read.csv("data/input.csv", colClasses = "character", na.strings = NULL,
                  check.names = FALSE, fileEncoding = "UTF-8", comment.char = "", fill = FALSE)
@@ -35,6 +36,8 @@ if (is.na(font) || !font %in% available) stop("Choose an installed sans-serif wi
 opts <- cfg
 opts$font <- font
 opts$colors <- unlist(cfg$colors)
+opts$color_key_sha256 <- cfg$key_sha256
+opts$color_key_sha256 <- cfg$key_sha256
 tints <- list()
 opts$tint <- function(hex, percent) {
     if (opts$strict) return(hex)
@@ -49,25 +52,4 @@ set.seed(1)
 measure <- svglite::svgstring()
 chart <- get(paste0("make_", args))(data, cfg$unit, cfg$card, opts)
 invisible(grDevices::dev.off())
-# Cairo uses whole points. Use one physical canvas for both devices.
-pt <- round(c(chart$width, chart$height) * 72 / 25.4)
-inches <- (pt + 1e-6) / 72
-if (!all(is.finite(pt) & pt > 0) || !length(chart$labels)) stop("Invalid plot plan")
-glyphs <- unique(strsplit(paste(chart$labels, collapse = ""), "")[[1]])
-absent <- systemfonts::glyph_info(glyphs, family = font)$index == 0
-if (any(absent)) stop("Missing glyphs in ", font, ": ", paste(glyphs[absent], collapse = ""))
-save_json <- function(object, name) jsonlite::write_json(object, file.path("lab-notebook", name),
-    auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null", null = "null")
-save_json(list(labels = unname(chart$labels), font = font, pt = pt, tints = tints,
-               requested_mm = c(chart$width, chart$height), versions = as.list(versions),
-               R = R.version.string), "plan.json")
-save_json(chart$evidence, "readings.json")
-draw <- function() {
-    on.exit(grDevices::dev.off())
-    set.seed(1)
-    chart$draw()
-}
-svglite::svglite("layers/plot.svg", width = inches[1], height = inches[2], fix_text_size = FALSE)
-draw()
-grDevices::cairo_pdf("layers/plot.pdf", width = inches[1], height = inches[2], family = font)
-draw()
+.figure_devices(chart, opts, ".", versions, tints)

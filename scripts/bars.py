@@ -396,9 +396,17 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             art.text(f'lab-{i}', left - 2.3, pos+.95, fmt(tick), numeric_width+.5, ha='right')
         art.shape('Scale', f'tick-{i}', pts, lw=.53)
     thickness = min(13., pitch/(k+.45)*.91)
+    sparse = main and not horizontal and width == 89 and 2 <= len(data) <= 4 and categories <= 3
     if main:
+        # 单栏少量柱按总数设 16、15、14 mm 上限。优先为逐柱读数和相邻误差线留位。
+        limit = 12.5 if raw else 10.
+        if sparse:
+            room = 18. - len(data)
+            if estimates and k > 1:
+                room = min(room, pitch/k-2.)
+            limit = max(limit, room)
         thickness = (min(3.35, pitch/(k+.45)*.80) if horizontal else
-                     min(12.5 if raw else 10., pitch/(k+.5+.095*(k-1))))
+                     min(limit, pitch/(k+.5+.095*(k-1))))
     if thickness < 2.3:
         raise ValueError('Bars would be too narrow. Use a wider plot or split the categories.')
     if main:
@@ -408,6 +416,11 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         if pitch - (k-1)*spacing < max(widest, thickness)+1.8:
             raise ValueError('Estimate labels would overlap. Increase --width, reduce --estimate-digits '
                              'or split the categories.')
+    # 单系列仅向内移动少量空隙，保留整条横轴、长类名和统计标注。
+    inset_centers = 0.
+    if sparse and k == 1 and not have_groups:
+        occupied = max(thickness, category_width+1., widest+1.8 if estimates else 0.)
+        inset_centers = min(2., max(0., pitch-occupied)*.12)
     pending = []
     if not horizontal and have_groups:
         u = left
@@ -423,6 +436,8 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         key = f'bar-{row}-{j}'
         offset = block_gap*list(blocks).index(r['group'])
         middle = origin + pitch * (row + .5 + offset)
+        if inset_centers:
+            middle += inset_centers * (1 - 2 * row/(categories-1))
         delta = j - (k-1)/2
         center = middle + (delta * spacing if estimates or main else delta * thickness/.91)
         value = r['value']
@@ -499,7 +514,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
 
 
 def render(path, name, unit, *, palette=None, width=None, horizontal=False, error=None, interval=None,
-           estimate_digits=None, edition='detail', strict_colors=False, color_map=None, highlight=None):
+           estimate_digits=None, edition='main', strict_colors=False, color_map=None, highlight=None):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Choose a simple file stem without path separators')
     source_digest = S.sha(path)
@@ -534,8 +549,7 @@ def render(path, name, unit, *, palette=None, width=None, horizontal=False, erro
         audit['estimate_digits'] = estimate_digits
     if mapping:
         audit['color_key'] = mapping
-    if edition == 'main' or strict_colors:
-        audit.update(edition=edition, strict_colors=strict_colors, tints=art.rules.get('tints', {}))
+    audit.update(edition=edition, strict_colors=strict_colors, tints=art.rules.get('tints', {}))
     for suffix, obj in [('layout',layout), ('bars',audit)]:
         (Path('lab-notebook')/f'{name}-{suffix}.json').write_text(
             json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False)+'\n',encoding='utf8')
@@ -556,8 +570,8 @@ def main():
     parser.add_argument('--highlight', help='Keep only this series or unsigned category in the accent colour')
     parser.add_argument('--width', type=int, choices=(89,180))
     parser.add_argument('--horizontal',action='store_true')
-    parser.add_argument('--edition', choices=('main', 'detail'), default='detail',
-                        help='main 侧重比较，detail 保留逐项读数与原版布局')
+    parser.add_argument('--edition', choices=('main', 'detail'), default=argparse.SUPPRESS,
+                        help='默认 main 侧重比较，detail 保留逐项读数与原版布局')
     parser.add_argument('--strict-colors', action='store_true', help='仅使用指定色卡原色及黑白')
     parser.add_argument('--interval',help='Label for supplied lower and upper endpoints')
     parser.add_argument('--error',choices=('sd','sem','none'),help='Required only for raw replicate IDs')

@@ -2,7 +2,7 @@
 
 [composition.py](../scripts/composition.py) 用同一份计数生成不同读图路径。三个模式均输出 180 mm 宽的单面统计图。需要独立组间的均值、误差或重复观测时，保留相应的统计结构，不能用构成比替代。
 
-用 `--edition main` 选主图，`--edition detail` 选明细图。两版读取同一份原表，组序、分类和分母一致。省略参数时复现旧图，转移图的旧式细条含义见下文。
+命令行和 Python 的 `render()` 均默认生成主图 `main`。用 `--edition detail` 选明细图。两版读取同一份原表，组序、分类和分母一致。
 
 | 读者要核对的问题 | 主图 main | 明细图 detail |
 |---|---|---|
@@ -11,8 +11,6 @@
 | `flow` 同一批对象下一期去了哪里 | 流带高度表示计数。下方数字与细条也读计数，所有矩阵的细条按全图最大单格计数统一缩放，等长即等量 | 沿用主图的计数标尺，每行另列 Row %。百分数等于该格计数除以该行起点总数。起点总数为零时该比例无定义，以短横表示 |
 
 两版转移图都按该段起点着色。下方矩阵以行为起点、列为终点，粗体对角线是留在原类的数量。随附模拟表中，Ramp 到 Hold 和 Hold 到 Release 的 Laminar 留存数均为 44。两版对应的细条都等长，明细图另标 44/69 和 44/44 对应的 63.8% 和 100%。
-
-**复现旧图**　省略 `--edition` 时，`count` 和 `percent` 沿用明细版。此时 `flow` 的矩阵数字是计数，带框细条按行内百分比缩放，不能沿用上表的计数条解释。核对记录中 `legacy_flow` 为真。新绘制的转移图请明确选择版本。
 
 ## 输入
 
@@ -41,6 +39,29 @@ python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs
 ## 跨图对照颜色
 
 如果图组包含流向图，首次拟定颜色时用 `palettes.py --flow` 同时比较节点与流带，必要时加 `--cvd`。同一状态在占比、计数、流图复现时，为全集生成一份[配色表](style-check.md#按名称复用项目配色)，每次传 `--color-map states.json`。可使用任一张有足够原色的卡，状态按名称匹配，灰度下仍按文字和行序核对。计数主图的堆叠和键使用映射原色，细条共用最浅类别色的 25% 浅色底轨。转移带继承来源的颜色，跨过节点后只对应新一段的来源。百分比和流带仍使用各自的浅色比例，严格模式不派生浅色。内嵌计数或百分比按实际底色切换黑白字，移出色块后仍为黑字。
+
+## 核对早期样图
+
+[六张样图](series-gallery.png)中 C05 的分类计数与比例可用明细版复核。C06 同理。
+
+```sh
+python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_counts.csv --mode count --name C05 --unit Grains --palette Lilac --edition detail
+python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode percent --name C06 --unit Channels --palette Estuary --edition detail
+```
+
+**C07 的细条按行内百分比缩放。** 早期图中的矩阵数字是计数，带框细条是条件比例。同为 44 的两格在旧图上条长不同。仅在复核这一版时用下列 Python 代码显式传 `edition=None`，核对记录中的 `legacy_flow` 应为真。当前命令行的两种版式都按计数缩放。
+
+```python
+from pathlib import Path
+import sys
+
+root = Path("/path/to/skill")
+sys.path.insert(0, str(root / "scripts"))
+from composition import render
+
+render(root / "references/inputs/composition_paths.csv", "C07", "flow",
+       unit="Channels", palette="Estuary", edition=None)
+```
 
 ## 输出与核对
 

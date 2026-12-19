@@ -34,11 +34,38 @@ python scripts/r_plots.py heatmap references/inputs/profile.csv --unit "Pearson 
 - 流向表首列为唯一 id 或正整数 count，随后是 2–5 个阶段，2–4 种状态，每行一条完整路径。相同路径加总。至少两条不同路径。若对象在中间失访，应事先明确定义状态与分母。分布和流向都能复用[按名称固定的色表](style-check.md#按名称复用项目配色)。
 - 项目已有合适的 R 包时保留对象和统计定义。网络可按已有节点与边表检查 ggraph/igraph，系统树可按原树检查 ggtree，环形连接可按原始配对权重检查 circlize。它们没有接入上述五个入口。调用前另查已装版本的帮助、对象结构和坐标，保留直接的数量对照。不得用默认配色和标签替代排版复核。
 
+## 项目自写 ggplot2 图
+
+从[共用设置](production.md)读取项目的 `style.json`。使用 [r_style.R](../scripts/r_style.R) 给局部图对象加主题，保留原生统计图层。下例假定 `d` 有 `group`、`time` 和 `signal` 列，组名已登记。先从设计确定整数刻度 `xt`、`yt`，用命名向量 `shapes` 区分各组。时间点间有连续观测依据时才连线。
+
+```r
+source("/path/to/skill/scripts/r_style.R")
+library(ggplot2)
+s <- figure_style("style.json")
+inks <- figure_colours(s, d$group)
+p <- ggplot(d, aes(time, signal, colour = group, shape = group)) +
+  geom_line() + geom_point(size = s$point_pt / .75 / .pt) +
+  scale_colour_manual(NULL, values = inks) +
+  scale_shape_manual(NULL, values = shapes) +
+  scale_x_continuous("Time (s)", breaks = xt) +
+  scale_y_continuous("Signal (mV)", breaks = yt) +
+  figure_theme(s, angle = 35)
+figure_export(p, s, "build", width = 120, height = 70,
+              labels = c("Time (s)", "Signal (mV)", xt, yt, names(inks)),
+              evidence = list(data = d, channels = as.list(inks)))
+```
+
+`figure_theme(s)` 默认水平排列。按实际拥挤程度给出角度。直接标注用 `figure_text(s, aes(label = group), data = ends, role = "label")`，确认对应位置，清除重复图例。图层可覆盖主题，重点检查轴外文字、分面和图例。对误差帽按离散间距或连续轴单位换算实物宽度。自写图使用原色与黑白，保留脚本、源数据、样式、名称表与所用库版本。
+
+Windows 的独立运行环境有时缺少处理器信息，或把中文路径按错误编码传给 R。若有此情况，在项目脚本中导入 `scripts` 下的 `r_plots`，用 `r_plots.run(r_plots.rscript(None), "plot.R", str(r_plots.HERE), project_dir)` 启动本项目已审阅的 R 脚本。`plot.R` 用 `source(file.path(commandArgs(trailingOnly = TRUE)[1], "r_style.R"), encoding = "UTF-8")` 加载样式。兼容设置只作用于该 R 子进程。
+
+在项目根目录运行 `python /path/to/skill/scripts/r_plots.py --custom build --name Fig1`。命令读取 `figure_export` 输出的新目录，整理可编辑层并按预先声明的标签、色卡、嵌字和印刷字号检查。每次重画换空目录。外部库生成的非 ggplot 对象保留原有导出方式，主动设置相同字体与线宽，再审查成图。
+
 ## 交付和复查
 
 [Python 入口](../scripts/r_plots.py)保存数据和配置，核验读数文字、色卡、SVG 与 PDF 字符、画幅和字级。[R 入口](../scripts/r_plots.R)按图型调用库，建图前确定标签、测字、记录版本和数值。新图从 8 pt 辅助读数、约 8.5 pt 刻度、9–9.5 pt 轴名起排。彩色图块检查黑白文字对比。按用户指定栏宽重算空间。
 
-- `data/input.csv` 为去掉 UTF-8 BOM 的输入副本。使用名称表时另存 `data/colors.json`。原输入摘要记录在 `code/options.json`。
-- `code/` 保存所用 R 模块、入口与检查程序。在输出目录用同一组选项运行 `python code/r_plots.py 图型 data/input.csv --unit "原单位" --out rebuild`，带宽、色表、分档等照原值重传。独立修改 R 代码时保留原件，在副本中运行。只重画底图可在副本根目录执行 `Rscript --vanilla code/r_plots.R 图型`，将覆盖副本底图和记录，须再运行完整版以更新交付件。
+- 五个内置入口的 `data/input.csv` 为去掉 UTF-8 BOM 的输入副本。使用名称表时另存 `data/colors.json`。原输入摘要记录在 `code/options.json`。
+- 五个内置入口的 `code/` 保存所用 R 模块、入口与检查程序。在输出目录用同一组选项运行 `python code/r_plots.py 图型 data/input.csv --unit "原单位" --out rebuild`，带宽、色表、分档等照原值重传。独立修改 R 代码时保留原件，在副本中运行。只重画底图可在副本根目录执行 `Rscript --vanilla code/r_plots.R 图型`，将覆盖副本底图和记录，须再运行完整版以更新交付件。
 - `layers/` 存原始 svglite 和 Cairo 输出。`figures/` 存按绘制次序分组的可编辑 SVG、嵌字 PDF 和 300 dpi PNG。SVG 保留系统字体名称，跨机器传递应提供同款字体的安装说明。
-- `lab-notebook/` 存 plan、readings、rules、style 和 layout。R 图的样式检查核对完整标签及色卡，复杂几何需对照 readings 与原表单独抽查。位置和颜色之外，检查相邻形状、最小字、最窄流带、数值与行序。流带的白边可能在节点下方穿行，有线穿字提示时须核对叠放顺序和实际笔画。最后运行[精修与校样](finishing.md)，重开 SVG 并检查重导结果。
+- `lab-notebook/` 存 plan、readings、rules、style、layout 与 print。R 图的样式检查核对完整标签及色卡，复杂几何需对照 readings 与原表单独抽查。位置和颜色之外，检查相邻形状、最小字、最窄流带、数值与行序。流带的白边可能在节点下方穿行，有线穿字提示时须核对叠放顺序和实际笔画。最后运行[精修与校样](finishing.md)，重开 SVG 并检查重导结果。

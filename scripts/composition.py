@@ -510,7 +510,7 @@ def transitions(art, data, inks, unit, main=False, rates=False):
 MODES = {'count': absolute, 'percent': relative, 'flow': transitions}
 
 
-def render(source, name, mode, unit='Units', palette=None, edition=None, strict_colors=False, color_map=None):
+def render(source, name, mode, unit='Units', palette=None, edition='main', strict_colors=False, color_map=None):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Choose a plain output stem')
     data = read_data(source)
@@ -529,7 +529,7 @@ def render(source, name, mode, unit='Units', palette=None, edition=None, strict_
         inks = [mapping['colors'][name] for name in data.states]
     else:
         inks = [palettes[palette][i] for i in SWATCHES[palette][:len(data.states)]]
-    # Omitted edition reproduces the original flow with conditional row strips.
+    # Explicit edition=None in Python reproduces the original conditional row strips.
     options = dict(main=edition == 'main')
     if mode == 'flow':
         options['rates'] = edition == 'detail'
@@ -563,13 +563,13 @@ if __name__ == '__main__':
     cli.add_argument('--unit', default='Units')
     cli.add_argument('--palette', choices=palettes)
     cli.add_argument('--color-map', type=Path, help='Project JSON mapping state names to card swatches')
-    cli.add_argument('--edition', choices=('main', 'detail'),
-                     help='Use main for a compact readout, detail for annotations, omit for legacy output')
+    cli.add_argument('--edition', choices=('main', 'detail'), default=argparse.SUPPRESS,
+                     help='Use main (default) for comparisons or detail for annotations')
     cli.add_argument('--strict-colors', action='store_true', help='Use only the original palette and black/white')
-    args = cli.parse_args()
+    args = vars(cli.parse_args())
+    source = args.pop('csv')
     try:
-        result = render(args.csv, args.name, args.mode, args.unit, args.palette,
-                        args.edition, args.strict_colors, args.color_map)
+        result = render(source, **args)
     except (ValueError, OSError, csv.Error) as exc:
         cli.error(str(exc))
-    print(args.name, 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])
+    print(args['name'], 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])

@@ -1,4 +1,4 @@
-"""Inspect a batch of final SVG plates. Content mismatches fail, repetition prompts review."""
+"""Inspect an SVG/PDF pair, a folder or a JSON plan. Always review the proofs visually."""
 import argparse
 from collections import defaultdict
 from fnmatch import fnmatchcase
@@ -10,7 +10,7 @@ import re
 import xml.etree.ElementTree as ET
 
 import pymupdf as pdf
-from layout_guard import length, PT
+from layout_guard import length, print_check, PT
 from palettes import palettes, paper_mix
 from style_guard import tag, _vertices, _offset
 
@@ -176,19 +176,22 @@ def sheets(entries, out):
     return generated
 
 
-def review(source, out):
+def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None):
     source, out = Path(source), Path(out)
     if source.is_dir():
         directory = source
         plan = [dict(svg=p.name) for p in sorted(directory.glob('*.svg'))]
     else:
         directory = source.parent
-        plan = json.loads(source.read_text('utf-8-sig'))
+        plan = ([dict(svg=source.name)] if source.suffix.lower() == '.svg' else
+                json.loads(source.read_text('utf-8-sig')))
     if not isinstance(plan, list) or not plan:
         raise ValueError('provide a nonempty JSON array or a folder of final SVGs')
     entries, seen, files = [], set(), set()
     for row in plan:
-        if (not isinstance(row, dict) or set(row)-{'svg', 'id', 'family', 'question', 'checks'}
+        if (not isinstance(row, dict) or set(row)-{'svg', 'id', 'family', 'question', 'checks',
+                                                  'print_width_mm', 'min_pt', 'fonts'}
+                or any(k in row and row[k] is None for k in ('print_width_mm', 'min_pt', 'fonts'))
                 or any(not isinstance(row.get(k, ''), str) for k in ('family', 'question', 'id', 'svg'))
                 or not row.get('svg') or not isinstance(row.get('checks', []), list)):
             raise ValueError('invalid figure entry')
@@ -205,6 +208,8 @@ def review(source, out):
         art = path.with_suffix('.pdf')
         if not art.is_file():
             result['errors'].append('missing PDF for visual review')
+        result['print'] = print_check(art, path, print_width_mm=row.get('print_width_mm', print_width_mm),
+                                      min_pt=row.get('min_pt', min_pt), fonts=row.get('fonts', fonts))
         result.update(id=uid, svg=row['svg'], family=row.get('family'), question=row.get('question'))
         entries.append((result, art))
     records = [r for r, _ in entries]
@@ -212,7 +217,8 @@ def review(source, out):
     if out.exists() and any(out.iterdir()):
         raise ValueError('choose a fresh output directory')
     out.mkdir(exist_ok=True, parents=True)
-    report = dict(contracts_ok=not any(r['errors'] for r in records), visual_review='pending',
+    report = dict(contracts_ok=not any(r['errors'] for r in records),
+                  print_ok=all(r['print']['ok'] for r in records), visual_review='pending',
                   checked_rules=sum(len(r['checks']) for r in records), figures=records,
                   prompts=repeats(records), sheets=sheets(entries, out))
     (out/'review.json').write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', 'utf8')
@@ -223,14 +229,30 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('source', type=Path)
     cli.add_argument('--out', required=True, type=Path)
+    cli.add_argument('--strict-print', action='store_true', help='also fail on print errors')
+    cli.add_argument('--print-width-mm', type=float, help='final insertion width, defaults to PDF width')
+    cli.add_argument('--min-pt', type=float, default=8., help='minimum type at print width (default 8 pt)')
+    cli.add_argument('--fonts', nargs='+', help='permitted PDF font families, quote multi-word names')
     args = cli.parse_args()
     try:
-        result = review(args.source, args.out)
+        result = review(args.source, args.out, print_width_mm=args.print_width_mm,
+                        min_pt=args.min_pt, fonts=args.fonts)
     except (ValueError, KeyError, OSError, ET.ParseError, pdf.FileDataError) as exc:
         cli.error(str(exc))
     print(len(result['figures']), 'figures,', result['checked_rules'], 'content rules,',
           len(result['prompts']), 'repetition signals. Inspect the sheets manually.')
     for plate in result['figures']:
         for error in plate['errors']:
-            print(plate['id'], error)
-    raise SystemExit(0 if result['contracts_ok'] else 1)
+            print(plate['id'], 'content:', error)
+        audit = plate['print']
+        if audit['source_width_mm'] is not None:
+            size = 'none' if audit['min_pt'] is None else f"{audit['min_pt']:g} pt"
+            print(plate['id'], 'print OK' if audit['ok'] else 'print FAIL',
+                  f"{audit['source_width_mm']:g} -> {audit['print_width_mm']:g} mm,",
+                  f"smallest type {size} (required {audit['required_min_pt']:g} pt),",
+                  ', '.join(audit['font_spans']) or 'no fonts')
+        for error in audit['errors']:
+            print(plate['id'], 'print error:', error)
+        for note in audit['review']:
+            print(plate['id'], 'visual review:', note)
+    raise SystemExit(0 if result['contracts_ok'] and (result['print_ok'] or not args.strict_print) else 1)

@@ -390,11 +390,11 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
     return height, [p.panel() for p in panels], spec, info
 
 
-def render(csv_path, name, **kwargs):
+def render(csv_path, name, *, edition='main', **kwargs):
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,39}', name):
         raise ValueError('Invalid filename stem')
     S.defaults()
-    height, panels, spec, info = layout(data(csv_path), **kwargs)
+    height, panels, spec, info = layout(data(csv_path), edition=edition, **kwargs)
     # Preserve every KDE vertex for the editable path and its coordinate checks.
     with S.mpl.rc_context({'path.simplify': False}):
         res = S.assemble_checked(name, 180, height, panels, rules=spec)
@@ -420,7 +420,8 @@ if __name__ == '__main__':
     cli.add_argument('--color-map', type=Path, help='Project JSON mapping exact group names to card swatches')
     cli.add_argument('--highlight', help='Emphasize one named group against neutral groups')
     cli.add_argument('--ordered', action='store_true', help='Use light to dark in first-occurrence order')
-    cli.add_argument('--edition', choices=('main', 'detail'), default='detail')
+    cli.add_argument('--edition', choices=('main', 'detail'), default=argparse.SUPPRESS,
+                     help='Use main (default) for distribution shape or detail for annotations')
     cli.add_argument('--strict-colors', action='store_true')
     cli.add_argument('--name', default='Distribution')
     try:

@@ -511,7 +511,7 @@ def atlas(matrix, spec, unit, rules):
     return top+52, panels+[p.panel()]
 
 
-def render(source, name, view='heat', unit='Value', step=None, edition=None, strict_colors=False,
+def render(source, name, view='heat', unit='Value', step=None, edition='main', strict_colors=False,
            focus=None, palette='Porcelain'):
     if edition not in (None, 'main', 'detail'):
         raise ValueError('Choose main or detail')
@@ -534,6 +534,7 @@ def render(source, name, view='heat', unit='Value', step=None, edition=None, str
     book = Path('lab-notebook')
     book.mkdir(exist_ok=True)
     record = dict(**spec, source_sha256=S.sha(source), script_sha256=S.sha(__file__),
+                  edition=rules['edition'], legacy_cluster=rules['legacy_cluster'],
                   palette=palette, inks=rules['inks'], strict_colors=strict_colors, tints=rules.get('tints', {}),
                   labels=matrix.labels, sites=matrix.sites, unit=unit, values=matrix.values)
     (book/f'{name}-matrix.json').write_text(json.dumps(record, indent=2, default=str), 'utf8')
@@ -553,16 +554,16 @@ if __name__ == '__main__':
     cli.add_argument('--unit', default='Value')
     cli.add_argument('--step', help='Positive bin width, also sets symmetric range to ±3 steps')
     cli.add_argument('--name', default='Profile')
-    cli.add_argument('--edition', choices=['main', 'detail'],
-                     help='Use main for structure or detail for values. Omit for legacy output')
+    cli.add_argument('--edition', choices=['main', 'detail'], default=argparse.SUPPRESS,
+                     help='Use main (default) for structure or detail for values')
     cli.add_argument('--strict-colors', action='store_true')
     cli.add_argument('--palette', choices=['Porcelain', 'Garnet'], default='Porcelain',
                      help='Garnet uses blue for negatives and red for positives. Its six bins need tints.')
     cli.add_argument('--focus', help='Trace one named atlas row into the site swarms')
-    args = cli.parse_args()
+    args = vars(cli.parse_args())
+    source = args.pop('csv')
     try:
-        result = render(args.csv, args.name, args.view, args.unit, args.step, args.edition,
-                        args.strict_colors, args.focus, args.palette)
+        result = render(source, **args)
     except (OSError, ValueError, csv.Error) as exc:
         cli.error(str(exc))
-    print(args.name, 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])
+    print(args['name'], 'bindings', result['bindings_verified'], 'appearance', result['appearance_verified'])

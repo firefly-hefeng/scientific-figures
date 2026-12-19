@@ -155,10 +155,84 @@ class BatchReviewTests(unittest.TestCase):
         with self.assertRaises((OSError, ValueError)):
             batch.review(self.plan([dict(svg='not-found.svg')]), self.out)
 
-    def cli(self, source):
+    def specimen(self, name='Quartz', size=9, family='Nimbus Sans', crossing=False):
+        # An independent pair made without the drawing templates. Use the CFF
+        # program included in PyMuPDF so this also works without OS fonts.
+        points = [(32, 68), (80, 39), (116, 57), (158, 44)]
+        body = '<polyline points="32,68 80,39 116,57 158,44" fill="none" stroke="black"/>'
+        body += (f'<text x="32" y="96" font-size="{size*2/batch.PT}" '
+                 f'font-family="{family}">Pore width (nm)</text>')
+        svg = self.svg(body, name)
+        with pdf.open() as doc:
+            page = doc.new_page(width=100*batch.PT, height=50*batch.PT)
+            page.insert_font(fontname='Sample', fontbuffer=pdf.Font('helv').buffer)
+            page.draw_polyline([((x-10)*batch.PT/2, (y-20)*batch.PT/2) for x, y in points])
+            x, y = 11*batch.PT, 38*batch.PT
+            if crossing:
+                page.draw_line((0, y-3), (250, y-3))
+                page.draw_rect((x-3, y-12, x+95, y+5), color=None, fill=(1, 1, 1))
+            page.insert_text((x, y), 'Pore width (nm)', fontname='Sample', fontsize=size)
+            doc.save(svg.with_suffix('.pdf'))
+        return svg
+
+    def cli(self, source, *args):
         return subprocess.run([sys.executable, '-B', str(SCRIPTS/'batch_review.py'),
-                               str(source), '--out', str(self.out)],
+                               str(source), '--out', str(self.out), *args],
                               cwd=self.root, capture_output=True)
+
+    def test_single_pair_cli_and_visual_warnings(self):
+        svg = self.specimen(crossing=True)
+        proc = self.cli(svg, '--strict-print', '--print-width-mm', '90', '--fonts', 'Nimbus Sans')
+        self.assertEqual(proc.returncode, 0, (proc.stdout, proc.stderr))
+        self.assertIn(b'8.1 pt', proc.stdout)
+        saved = json.loads((self.out/'review.json').read_text('utf8'))
+        self.assertTrue(saved['print_ok'])
+        self.assertEqual(saved['visual_review'], 'pending')
+        audit = saved['figures'][0]['print']
+        self.assertEqual((audit['source_min_pt'], audit['min_pt']), (9, 8.1))
+        self.assertIn('line_crossings', str(audit['review']))
+        self.assertFalse(audit['errors'])
+
+    def test_strict_print_after_scaling_does_not_change_content_status(self):
+        svg = self.specimen()
+        for strict in (False, True):
+            with self.subTest(strict=strict):
+                self.out = self.root/str(strict)
+                opt = ['--strict-print'] if strict else []
+                proc = self.cli(svg, '--print-width-mm', '50', *opt)
+                self.assertEqual(proc.returncode, int(strict), proc.stderr)
+                saved = json.loads((self.out/'review.json').read_text('utf8'))
+                self.assertTrue(saved['contracts_ok'])
+                self.assertFalse(saved['print_ok'])
+                audit = saved['figures'][0]['print']
+                self.assertEqual((audit['scale'], audit['min_pt']), (.5, 4.5))
+                self.assertTrue(audit['small'])
+                self.assertIn(b'print error:', proc.stdout)
+
+    def test_explicit_plan_overrides_and_family_substitution(self):
+        a = self.specimen(size=8)
+        b = self.specimen('Zircon', size=7.99)
+        c = self.specimen('Calcite', family='Arial')
+        plan = self.plan([dict(svg=a.name, print_width_mm=100, min_pt=8, fonts=['Nimbus Sans']),
+                          dict(svg=b.name, print_width_mm=100, fonts=['Nimbus Sans']),
+                          dict(svg=c.name, print_width_mm=100)])
+        report = batch.review(plan, self.out, print_width_mm=50, fonts=['Arial'])
+        self.assertEqual(json.loads((self.out/'review.json').read_text('utf8')), report)
+        x, y, z = [r['print'] for r in report['figures']]
+        self.assertTrue(x['ok'], x)
+        self.assertFalse(y['ok'])
+        self.assertEqual(y['min_pt'], 7.99)
+        self.assertIn('Unexpected PDF font', str(z['errors']))
+        self.assertIn('substitution', str(z['review']))
+
+    def test_invalid_print_spec_cannot_disable_audit(self):
+        svg = self.specimen()
+        for spec in [dict(min_pt=0), dict(min_pt=None), dict(min_pt=True),
+                     dict(print_width_mm=float('nan')), dict(print_width_mm=-1),
+                     dict(fonts='Arial'), dict(fonts=[]), dict(fonts=[' ']), dict(fonts=[3])]:
+            with self.subTest(spec=spec), self.assertRaises(ValueError):
+                batch.review(self.plan([dict(svg=svg.name, **spec)]), self.out)
+        self.assertFalse(self.out.exists())
 
     def test_cli_empty_pdf_is_an_input_error(self):
         path = self.svg('<text x="15" y="20">A</text>')

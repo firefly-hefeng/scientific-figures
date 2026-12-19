@@ -48,6 +48,7 @@ class BarTests(unittest.TestCase):
         subprocess.run([sys.executable, '-B', str(SCRIPTS / 'bars.py'), str(path),
                         '--horizontal', '--unit', 'Change (pp)'], check=True)
         info = self.audit('bars')
+        self.assertEqual(info['edition'], 'main')
         self.assertEqual(info['ticks'][0], -info['ticks'][-1])
         rules = json.loads(Path('lab-notebook/rules/bars.json').read_text('utf8'))
         prefix = 'item0_item0_'
@@ -78,7 +79,7 @@ class BarTests(unittest.TestCase):
 
     def test_raw_sd_geometry_and_se(self):
         path = INPUTS / 'bars_replicates.csv'
-        bars.render(path, 'Points', 'Activity (U/ml)', error='sd')
+        bars.render(path, 'Points', 'Activity (U/ml)', error='sd', edition='detail')
         rows = self.audit('Points')['rows']
         self.assertNotIn('estimate', rows[0])
         self.assertEqual(len(rows), 12)
@@ -111,8 +112,9 @@ class BarTests(unittest.TestCase):
         path = INPUTS / 'uptake.csv'
         subprocess.run([sys.executable, '-B', str(SCRIPTS / 'bars.py'), str(path), '--error', 'sd',
                         '--width', '180', '--palette', 'Estuary', '--unit', 'Uptake (mg/g)',
-                        '--estimate-digits', '1', '--name', 'C14'], check=True)
+                        '--estimate-digits', '1', '--name', 'C14', '--edition', 'detail'], check=True)
         info = self.audit('C14')
+        self.assertEqual(info['edition'], 'detail')
         self.assertEqual(info['estimate_digits'], 1)
         self.assertEqual(info['size_mm'], [180, 83.5])
         self.assertEqual(info['series'], ['Standard', 'Modified'])
@@ -271,6 +273,39 @@ class BarTests(unittest.TestCase):
         self.assertEqual(art.rules['appearance']['item0_item1_lab-0']['font-size'], 8.5)
         self.assertGreaterEqual(art.rules['appearance']['item0_item1_unit']['font-size'], 9)
 
+    def test_single_column_sparse_positions_and_group_separation(self):
+        bars.S.defaults()
+
+        def positions(body, width=89, horizontal=False, edition='main'):
+            rows, series, blocks = bars.read_bars(self.sample(body))
+            art, actual, _, _, _ = bars.plan(rows, series, blocks, 'Time (s)', 'Estuary',
+                                             width, horizontal, None, None, edition=edition)
+            self.assertEqual(actual, width)
+            return rows, art.rules['bindings']['item0_item0_zero']['points']
+
+        for body, n in [('category,value\nLow,2\nHigh,7', 2),
+                        ('category,value\nLow,2\nMedium,5\nHigh,7', 3)]:
+            rows, baseline = positions(body)
+            width = rows[0]['width_mm']
+            self.assertLessEqual(width, 16)
+            edges = [x/bars.S.mm for x, y in baseline]
+            left = rows[0]['center_mm'] - width/2 - edges[0]
+            right = edges[1] - rows[-1]['center_mm'] - width/2
+            self.assertAlmostEqual(left, right)
+            self.assertTrue(0 < left < width)
+            for a,b in zip(rows, rows[1:]):
+                gap = b['center_mm'] - a['center_mm'] - width
+                self.assertTrue(.5*width < gap < 1.3*width)
+            self.assertEqual(positions(body, 180)[0][0]['width_mm'], 10)
+            self.assertEqual(positions(body, horizontal=True)[0][0]['width_mm'], 3.35)
+            self.assertEqual(positions(body, edition='detail')[0][0]['width_mm'], 13)
+
+        grouped = 'category,series,value\nA,X,2\nA,Y,3\nB,X,6\nB,Y,8'
+        rows, _ = positions(grouped)
+        gaps = [b['center_mm']-a['center_mm']-a['width_mm'] for a,b in zip(rows, rows[1:])]
+        self.assertAlmostEqual(gaps[0], gaps[2])
+        self.assertTrue(0 < gaps[0] < gaps[1] < rows[0]['width_mm'])
+
     def test_main_long_labels_signed_zero_and_invalid_edition(self):
         path = self.sample('category,value\nExtended wash and drying time,3\nStorage,0\nDelay,-2')
         bars.render(path, 'Labels', 'Change (pp)', width=89, horizontal=True, edition='main')
@@ -354,7 +389,8 @@ class BarTests(unittest.TestCase):
             tag = 'item0_item1_'+row['key']+'-number'
             v = row['value']
             self.assertEqual(rules['appearance'][tag].get('fill'), '#3E608D' if v<0 else '#8D2F25' if v else None)
-        bars.render(INPUTS/'bars_signed.csv', 'Detail', 'Change', horizontal=True, palette='Garnet')
+        bars.render(INPUTS/'bars_signed.csv', 'Detail', 'Change', horizontal=True, palette='Garnet',
+                    edition='detail')
         for row in self.audit('Detail')['rows']:
             if row['value']:
                 self.assertEqual(row['fill'], '#3E608D' if row['value']<0 else '#8D2F25')

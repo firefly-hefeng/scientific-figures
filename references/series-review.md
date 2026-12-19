@@ -11,20 +11,30 @@
 
 ## 同一数据的两次阅读
 
-调用柱图、组成、分布和矩阵脚本时，先显式选择 `--edition main`。另存 `--edition detail` 供核对。两版使用相同输入、统计方法、组序、阈值和轴限。省略参数可复现旧样式。要严格使用原色，另加 `--strict-colors`。主图减少重复数字后，必须还能找到真零、缺测、方向、组别和分母。不足时补回必要标注，例如不到半毫米的非零柱旁需要读数。
+调用柱图、组成、分布和矩阵脚本时，默认用 `--edition main`。另存 `--edition detail` 供核对。两版使用相同输入、统计方法、组序、阈值和轴限。要严格使用原色，另加 `--strict-colors`。主图减少重复数字后，必须还能找到真零、缺测、方向、组别和分母。不足时补回必要标注，例如不到半毫米的非零柱旁需要读数。
 
 1. 把每张主图、对应查数稿和最贴近的参考原图按比较任务并排。先明确借鉴的是组距、色层、坐标、标签或跨面关系。参照中有显著性符号、分组或结构，但本表没有依据时，不照搬。只有局部可比就写清范围。
 2. 隐去说明读图，先指出第一眼所见，再从原表指定一条最难核对的记录。沿行、列和跨面检查同一对象，比较两处同值的条长。按实际栏宽、灰度和色觉模拟检查。把读错的位置、修订前后文件及复查结果写入该图记录。
 3. 压力测试用独立模拟表，不改变项目原值。用 `sorption.csv` 检查 4–6 个重复、不同离散度与端帽避让，用 `film.csv` 交叉查看 228 个观测的雨云与直方图。用 `composition_paths.csv` 核对相同计数、不同来源分母，用 `profile.csv` 核对并列值、近零柱、缺失和 A09 的真零。保持原表和模拟用途标识。
 4. 批量审查可依据原色及允许的白底配方推测色卡。逐图的配方与对象仍须用 [style_guard.py](../scripts/style_guard.py) 对照绘制前的规则。评审记录注明最弱一项和所需补证。脚本不作审美评分。
 
+## 单图、外来图与组图的实际栏宽
+
+```sh
+python /path/to/skill/scripts/batch_review.py Fig.svg --out proof --strict-print --print-width-mm 89 --fonts Arial
+```
+
+命令只读图件。`--print-width-mm` 为等比插入后的实际宽度，缺省取 PDF 自身宽度。用源文件的嵌字字号乘以实际宽度与原宽的比值。若把 180 mm 的 8.5 pt 原图缩到 89 mm，最小字只剩约 4.2 pt，应按单栏重排。若先裁边、非等比缩放或插入后另加文字，必须检查最后导出的整版文件。
+
+`--min-pt` 默认 8。由目标期刊另定下限时写明依据。`--fonts` 可列多个获准字族，含空格的名称加引号。不传时报告字体并查嵌入，不限制具体字族。清单中每项可用 `"print_width_mm": 89, "min_pt": 8, "fonts": ["Arial"]` 覆盖全组设置。用 `--strict-print` 让过小、缺字层、越界、未嵌入及字族不符等错误中止验收。`review.json` 中的 `print_ok` 与内容项 `contracts_ok` 独立。逐项看 `figures[].print` 的实际字族、字号、缩放比与人工提示。文字碰撞、颜色、图例、脚注和必要性仍须逐图复看。
+
 ## 汇总审查
 
-[batch_review.py](../scripts/batch_review.py) 接受只含单页成图的目录或 JSON 清单。每幅 SVG 同目录下须有同名 PDF。目录模式只找顶层 `*.svg`，若同时有单独面板和整图，使用清单避免双计。不给 `checks` 时只做盘点和共性提示。输出目录须为空或尚未创建，避免覆盖人审记录。
+[batch_review.py](../scripts/batch_review.py) 接受单张 SVG、只含单页成图的目录或 JSON 清单。每幅 SVG 同目录下须有同名 PDF。目录模式只找顶层 `*.svg`，若同时有单独面板和整图，使用清单避免双计。不给 `checks` 时仍查印刷字号和版面，省去自定义内容计数。输出目录须为空或尚未创建，避免覆盖人审记录。
 
 ```sh
 python /path/to/skill/scripts/batch_review.py figures --out lab-notebook/first-look
-python /path/to/skill/scripts/batch_review.py plan.json --out lab-notebook/checked
+python /path/to/skill/scripts/batch_review.py plan.json --out lab-notebook/checked --strict-print
 ```
 
 下面的 `plan.json` 对应[分布例 C11](distribution.md)的两面。图路径相对清单，图注路径相对其 SVG，示例 `caption.txt` 可写“共 6 批，每批分别统计两侧超限率。”。写清单时从原表或预先冻结的设计取得计数和位置。不要把导出图的实测数填回期望值。
@@ -46,7 +56,7 @@ python /path/to/skill/scripts/batch_review.py plan.json --out lab-notebook/check
 
 - `id` 为简短、不重复的 ASCII 名称。`family` 与 `question` 由作者提供，同一问题或图型使用相同写法。`match` 为区分大小写的通配符，按唯一 SVG ID 匹配。一项规则中每个 ID 指向一个路径、文字或本地路径符号实例，或仅含该对象的组。不能把父组和子对象同时当成两条记录。`count` 为该规则的目标数量。可用 `phrase` 中唯一的 `{n}` 在纯文本中查找对应整数和上下文。此项不会理解整段语义或检查别处的矛盾。
 - `panel` 查祖先组。`inside_mm` 从画布左上角量左、上、右、下边界，支持平移、绝对 M/L 路径顶点、文字基线锚点及 use 原点。复杂曲线、裁切后轮廓、字符包围框与完整 CSS 可见性需另查。先做[对象绑定和样式核对](style-check.md)，再核对 PDF 与 SVG 的版面。复查源数据时将缺测、真零、分母和误差端点作为独立检查项。
-- `review.json` 记录已查规则、每图错误、重复提示与联系表 `sheet-*.png`。正常完成退出码为 0，规则不符或缺 PDF 为 1，格式与读取错误为 2。即使 `contracts_ok` 为真，也只代表执行过的规则未报错。`visual_review` 保持 `pending`，实查结论另存。
+- `review.json` 记录已查规则、每图错误、重复提示与联系表 `sheet-*.png`。正常完成退出码为 0，内容规则不符、缺 PDF 或严格模式的印刷错误为 1，格式与读取错误为 2。即使 `contracts_ok` 为真，也只代表执行过的规则未报错。`visual_review` 保持 `pending`，实查结论另存。
 - 重复提示来自作者的图型、能唯一对应的明示 HEX 色卡，或同前缀的 `-ci/-cap0/-cap1/-value` 组合。出现至少三张且涉及两类问题或覆盖至少半批时提示。没有统一 ID 的图可能漏报。看联系表中的主轮廓、信息密度和重叠编码，记录保留或替换的具体理由。没有最低图型数或色卡配额。
 
 ## 开发回归

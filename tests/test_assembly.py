@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+import studio
 from studio import assemble_checked, line, mm, sha
 
 
@@ -31,6 +32,62 @@ class CheckedAssembly(unittest.TestCase):
 
     def draw(self, panel):
         line(panel.layer('Intervals'), 2, 8, 20, 8, gid='band')
+
+    def test_final_plate_rejects_small_annotations(self):
+        def add_note(panel):
+            studio.text(panel.layer("Detail"), 2, 5, "Depth", size=6)
+
+        self.rules["labels"]["Depth"] = 1
+        with self.assertRaisesRegex(ValueError, "below 8 pt"):
+            assemble_checked("demo", 30, 24, [(*self.panels[0][:-1], add_note)], rules=self.rules)
+        report = json.loads(self.report.read_text("utf8"))
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["print"]["min_pt"], 6.)
+
+    def test_custom_plot_uses_shared_style_and_measured_tick_angle(self):
+        names = ["Baseline", "Hydration", "Buffer rinse", "Exposure", "Washout",
+                 "Recovery", "Second cycle", "Final rinse", "After drying"]
+        inks = {"A": "#3E608D", "B": "#8D2F25", "C": "#4E1945"}
+        Path("groups.json").write_text(json.dumps(dict(palette="Garnet", colors=inks)), "utf8")
+        style = studio.project_style(color_map="groups.json")
+        Path("style.json").write_text(json.dumps(style), "utf8")
+        rc = studio.mpl.rcParams
+        old = (rc["font.size"], rc["errorbar.capsize"])
+        with studio.publication("style.json") as s:
+            self.assertEqual(s["colors"], inks)
+            self.assertEqual(rc["font.size"], 8.5)
+            self.assertEqual(rc["errorbar.capsize"] * 2, s["cap_pt"])
+            fig, ax = studio.plt.subplots(figsize=(89/25.4, 60/25.4), layout="constrained")
+            for label, y in [("C", 2), ("A", 1)]:
+                ax.scatter(range(len(names)), [y]*len(names), color=s["colors"][label])
+            ax.set(xticks=range(len(names)), xticklabels=names, yticks=[1, 2], ylim=(0, 3))
+            report = studio.export_checked(fig, "custom", s, labels=[*names, 1, 2])
+            self.assertTrue(report["print"]["ok"])
+            self.assertEqual(report["print"]["min_pt"], 8.5)
+            self.assertIn(report["angles"][0]["angle"], (35, 45, 55, 60))
+            self.assertEqual(report["visual_review"], "pending")
+            with self.assertRaises(FileExistsError):
+                studio.export_checked(fig, "custom", s, labels=names)
+        self.assertEqual(old, (rc["font.size"], rc["errorbar.capsize"]))
+        style["colors"]["A"] = "#FF00FF"
+        Path("style.json").write_text(json.dumps(style), "utf8")
+        with self.assertRaisesRegex(ValueError, "colour map"):
+            studio.read_style("style.json")
+
+    def test_custom_plot_keeps_short_labels_and_catches_overrides(self):
+        with studio.publication() as s:
+            for case in ("good", "small", "foreign", "undeclared"):
+                fig, ax = studio.plt.subplots(figsize=(3, 2), layout="constrained")
+                ax.set(xticks=[0, 1], xticklabels=["A", "B"], yticks=[], xlim=(-.5, 1.5))
+                ax.set_xlabel("Time", fontsize=6 if case == "small" else 9)
+                ax.bar([0, 1], [1, 2], color="#FF00FF" if case == "foreign" else s["card"][0])
+                words = ["A", "B", "Time"] if case != "undeclared" else ["A", "B"]
+                if case == "good":
+                    r = studio.export_checked(fig, case, s, labels=words)
+                    self.assertEqual(r["angles"], [])
+                else:
+                    with self.assertRaisesRegex(ValueError, "Review"):
+                        studio.export_checked(fig, case, s, labels=words)
 
     def test_missing_rules_stop_before_rendering(self):
         with self.assertRaises(FileNotFoundError):

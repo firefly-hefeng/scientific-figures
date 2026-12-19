@@ -148,9 +148,18 @@ python scripts/render.py all --out build
 
 ### 检查新图
 
+**每轮只交一张图**也要先查同稿历史。按[单张连续出图](references/series-review.md)写清要读的量和备选图型，在同一个项目根目录分两步执行。以下脚本路径换成实际安装位置。第一条在绘制前执行，第二条在成图目检后执行。
+
+```sh
+python -B scripts/batch_review.py --plan design.json --out lab-notebook/F01-plan
+python -B scripts/batch_review.py figures/F01.svg --design lab-notebook/F01-plan/plan.json --out lab-notebook/F01-check --strict-print
+```
+
+默认记录在该项目的 `lab-notebook/figure-series.json`。换工作目录时两步都用 `--series` 指向同一文件。重要图或重复提示需要提交结构不同的实绘备选和取舍依据。有明确统计理由时可说明为何保留同一图型。登记失败不计入历史，图形识别只辅助目检。
+
 用户数据的命令和输入表见[柱状图](references/bars.md)、[组成与转移](references/composition.md)、[多来源矩阵](references/profile-matrix.md)和[分布](references/distribution.md)。这四组脚本的命令行与 Python `render()` 默认绘主图（`--edition main`）。用 `--edition detail` 绘查数版，分别存入独立目录。加 `--strict-colors` 可锁定原色。批量交付时按[整组审校](references/series-review.md)准备清单，运行 `python scripts/batch_review.py plan.json --out lab-notebook/review-01 --strict-print`，核对计数与分面并查看实际渲染。
 
-自写绘图或改已有稿件，见[跨图复用样式](references/production.md)与[自写 R 图层](references/r-plots.md)。一份 `style.json` 可供 Matplotlib 和 ggplot2 共用。对单张成图同样可运行 `python scripts/batch_review.py Fig.svg --out proof --strict-print --print-width-mm 89 --fonts Arial`，用实际插入宽度和约定字体替换示例参数。旧版图件保留原样。
+自写绘图或改已有稿件，见[跨图复用样式](references/production.md)与[自写 R 图层](references/r-plots.md)。一份 `style.json` 可供 Matplotlib 和 ggplot2 共用。只检查外来图件可运行 `python scripts/batch_review.py Fig.svg --standalone --out proof --strict-print --print-width-mm 89 --fonts Arial`，用实际插入宽度和约定字体替换示例参数。此命令不登记新图。
 
 新图可用 `assemble_checked` 拼版，或在导出后运行下方命令。[验收清单](references/style-check.md)从输入和设计生成，核对原始色值与登记的浅色配方、标签、数字及内嵌图像指纹。用 `bindings` 按 SVG 对象 ID 进一步核对数据标签、区间端点和条形顶点。未登记的对象仍需独立复核。
 

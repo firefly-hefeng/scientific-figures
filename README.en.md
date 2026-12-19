@@ -132,9 +132,18 @@ Explore the [production notes in Chinese](references/production.md), [eight pale
 
 ### Check a new figure
 
+**One figure per session.** Start each figure in the same manuscript directory. Follow the [planning example](references/series-review.md) to describe the question, unit, readout, chart family and alternative in `design.json`. Run the first command before drawing and the second after inspecting the finished pair. Use the installed script path.
+
+```sh
+python -B scripts/batch_review.py --plan design.json --out lab-notebook/F01-plan
+python -B scripts/batch_review.py figures/F01.svg --design lab-notebook/F01-plan/plan.json --out lab-notebook/F01-check --strict-print
+```
+
+The default project journal is `lab-notebook/figure-series.json`. Pass the same explicit `--series` file to both commands if working directories change. Important figures and repetition signals require a rendered alternative with a different structure and a selection rationale, or a justified exception such as an interval comparison. Failed reviews do not enter the journal. Check the underlying data and rendered pages visually.
+
 Input tables and runnable examples cover [bars](references/bars.md), [composition and flows](references/composition.md), [profiles](references/profile-matrix.md) and [distributions](references/distribution.md). These four CLIs and their Python `render()` functions default to `--edition main`. Request `--edition detail` for a reading copy in a separate directory. Add `--strict-colors` to restrict these four scripts to original swatches, black and white. For a set of figures, prepare a [review plan](references/series-review.md) and run `python scripts/batch_review.py plan.json --out lab-notebook/review-01 --strict-print`. Check the counts and panel assignments, then inspect the rendered plates.
 
-For custom plots, use [a shared style](references/production.md) with Matplotlib and [ggplot2](references/r-plots.md). Check a single SVG and its companion PDF with `python scripts/batch_review.py Fig.svg --out proof --strict-print --print-width-mm 89 --fonts Arial`. Substitute the actual placement width and agreed font. Historical examples retain their original typography.
+For custom plots, use [a shared style](references/production.md) with Matplotlib and [ggplot2](references/r-plots.md). Inspect an existing pair without registration with `python scripts/batch_review.py Fig.svg --standalone --out proof --strict-print --print-width-mm 89 --fonts Arial`. Substitute the actual placement width and agreed font. Historical examples retain their original typography.
 
 Use `assemble_checked` for new plates or run the command below on an exported SVG. Prepare the [rules](references/style-check.md) from the data and layout before rendering. The checker compares colors, labels, numeric inventories and embedded image digests. Add `bindings` keyed by SVG ID to verify individual labels, interval endpoints and bar vertices. Review any marks outside the declared coverage separately.
 

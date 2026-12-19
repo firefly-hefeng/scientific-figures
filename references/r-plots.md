@@ -1,5 +1,7 @@
 # 按读数选择 R 绘图库
 
+作图前在稿件根目录运行[单张连续出图](series-review.md)的计划步骤。下列 R 命令负责原生渲染。回到稿件根目录，指向对应输出目录里的 SVG，用同一计划执行最终登记。保留同级 `code/options.json`、`lab-notebook/` 和 `figures/` 以便核对两稿来源。与 Python 交替出图时共用历史和名称配色表。
+
 在技能目录运行 `python scripts/r_plots.py --probe`。本机已有 R 时，入口按给定的 `--rscript`、PATH、Windows 的 R 注册信息依次定位。每次以独立的 `Rscript --vanilla` 运行，不读取项目启动脚本，不自动安装包或修改库。仅在选用 R 入口时需要下列包。依赖只在项目启动脚本可见时，请在该项目已配置的环境中运行并重新检查可用性。
 
 所有图共用 `jsonlite`、`svglite`、`systemfonts` 与 R 的 Cairo PDF 设备，Python 使用项目原有的 lxml 与 PyMuPDF。验证组合为 R 4.6.1、jsonlite 2.0.0、svglite 2.2.2、systemfonts 1.3.2、ComplexHeatmap 2.28.0、ggplot2 4.0.3、ggridges 0.5.7、ggbeeswarm 0.7.3、ggalluvial 0.12.6。版本号为复现实测记录。遇到不同 SVG 样式声明会停止并保留原件供核对。

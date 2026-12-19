@@ -10,6 +10,7 @@ import re
 import xml.etree.ElementTree as ET
 
 import pymupdf as pdf
+import series_review as series
 from layout_guard import length, print_check, PT
 from palettes import palettes, paper_mix
 from style_guard import tag, _vertices, _offset
@@ -143,6 +144,13 @@ def repeats(records):
         groups = defaultdict(list)
         for item in records:
             value = item.get(key)
+            if key == 'family' and not value:
+                evidence = item.get('geometry', {})
+                inferred = evidence.get('template_family') or evidence.get('family')
+                if inferred != 'other':
+                    value = inferred
+            if key == 'interval_sets' and not value:
+                value = item.get('geometry', {}).get('family') == 'interval'
             if value:
                 groups['capped intervals' if key == 'interval_sets' else value].append(item)
         for value, rows in groups.items():
@@ -176,8 +184,18 @@ def sheets(entries, out):
     return generated
 
 
-def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None):
+def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None,
+           design=None, journal=None, alternative=None, reason=None, keep=None, select='primary',
+           standalone=False):
     source, out = Path(source), Path(out)
+    single = source.is_file() and source.suffix.lower() == '.svg'
+    if design is not None and (not single or standalone):
+        raise ValueError('Use --design for one final SVG at a time, without --standalone')
+    if design is None and (journal or alternative or reason or keep or select != 'primary'):
+        raise ValueError('Run --plan before drawing and pass its plan.json with --design')
+    if keep not in (None, 'interval', 'specified', 'comparable') or select not in ('primary', 'alternative'):
+        raise ValueError('Invalid exception or selection')
+    frozen = series.read_plan(design) if design is not None else None
     if source.is_dir():
         directory = source
         plan = [dict(svg=p.name) for p in sorted(directory.glob('*.svg'))]
@@ -211,8 +229,21 @@ def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None):
         result['print'] = print_check(art, path, print_width_mm=row.get('print_width_mm', print_width_mm),
                                       min_pt=row.get('min_pt', min_pt), fonts=row.get('fonts', fonts))
         result.update(id=uid, svg=row['svg'], family=row.get('family'), question=row.get('question'))
+        if art.is_file():
+            result['geometry'] = series.inspect(result, art)
         entries.append((result, art))
     records = [r for r, _ in entries]
+    other = None
+    if alternative:
+        alt = Path(alternative)
+        if alt.suffix.lower() != '.svg' or not alt.with_suffix('.pdf').is_file():
+            raise ValueError('Supply an alternative SVG with its companion PDF')
+        other = inspect_svg(alt)
+        paired = alt.with_suffix('.pdf')
+        other.update(id='Alternative', svg=alt.name,
+                     print=print_check(paired, alt, print_width_mm=print_width_mm, min_pt=min_pt, fonts=fonts))
+        other['geometry'] = series.inspect(other, paired)
+        entries.append((other, paired))
     # Avoid silently overwriting an input or a previous human review.
     if out.exists() and any(out.iterdir()):
         raise ValueError('choose a fresh output directory')
@@ -221,13 +252,51 @@ def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None):
                   print_ok=all(r['print']['ok'] for r in records), visual_review='pending',
                   checked_rules=sum(len(r['checks']) for r in records), figures=records,
                   prompts=repeats(records), sheets=sheets(entries, out))
-    (out/'review.json').write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n', 'utf8')
+    def save():
+        with (out/'review.json').open('x', encoding='utf8') as f:
+            json.dump(report, f, ensure_ascii=False, indent=2)
+            f.write('\n')
+
+    if frozen and report['contracts_ok'] and report['print_ok']:
+        with series.journal(journal or series.DEFAULT) as book:
+            decision = series.decide(book, frozen, records[0], other,
+                                     reason=reason, keep=keep, select=select)
+            if other and (other['errors'] or not other['print']['ok']):
+                decision['errors'].append('The alternative failed content or print checks')
+            if decision['errors']:
+                decision['status'] = 'blocked'
+            else:
+                series.register(book, decision, records[0])
+            report['series'] = decision
+            save()
+    else:
+        if frozen:
+            report['series'] = dict(status='blocked', errors=['Fix content or print before registration'])
+        elif single and not standalone:
+            if series.DEFAULT.exists():
+                report['series'] = dict(status='blocked', errors=[
+                    'Active project journal. Use --plan and --design for new figures or --standalone for inspection'])
+            elif source.resolve().is_relative_to(Path.cwd().resolve()):
+                report['series'] = series.standalone(records[0], source)
+            else:
+                report['series'] = dict(status='untracked', recent=[], signals=[], skipped=[])
+        save()
     return report
 
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('source', type=Path)
+    cli.add_argument('source', type=Path, nargs='?')
+    cli.add_argument('--plan', type=Path, help='Before drawing: design JSON to compare against this project')
+    cli.add_argument('--prior', type=Path, help='Directory containing previous final pairs for --plan')
+    cli.add_argument('--series', type=Path, help='Project journal (default lab-notebook/figure-series.json)')
+    cli.add_argument('--design', type=Path, help='Saved plan.json for a single finished SVG')
+    cli.add_argument('--alternative', type=Path, help='Other rendered SVG/PDF pair for comparison')
+    cli.add_argument('--select', choices=['primary','alternative'], default='primary',
+                     help='Which planned design the positional final SVG represents')
+    cli.add_argument('--reason', help='Describe the comparison or the scientific reason for reuse')
+    cli.add_argument('--keep', choices=['interval','specified','comparable'], help='Justified reuse exception')
+    cli.add_argument('--standalone', action='store_true', help='Inspect only, without project history')
     cli.add_argument('--out', required=True, type=Path)
     cli.add_argument('--strict-print', action='store_true', help='also fail on print errors')
     cli.add_argument('--print-width-mm', type=float, help='final insertion width, defaults to PDF width')
@@ -235,12 +304,28 @@ if __name__ == '__main__':
     cli.add_argument('--fonts', nargs='+', help='permitted PDF font families, quote multi-word names')
     args = cli.parse_args()
     try:
+        if args.plan:
+            if any((args.source, args.design, args.alternative, args.reason, args.keep, args.standalone,
+                    args.select != 'primary')):
+                cli.error('Use --plan separately, before drawing')
+            decision = series.prepare(args.plan, args.out, args.series, args.prior)
+            print('Journal:', (args.series or series.DEFAULT).resolve())
+            print('Recent:', [(r['id'],r['families']) for r in decision['recent']])
+            print('Suggested:', decision['suggestions'], 'Signals:', decision['signals'])
+            print('Compare a rendered alternative or justify reuse.' if decision['signals']
+                  else 'Recheck the actual geometry after drawing.')
+            print('Saved', args.out/'plan.json')
+            raise SystemExit(0)
+        if not args.source or args.prior:
+            cli.error('Supply SVG, directory or manifest. Use --prior only with --plan')
         result = review(args.source, args.out, print_width_mm=args.print_width_mm,
-                        min_pt=args.min_pt, fonts=args.fonts)
+                        min_pt=args.min_pt, fonts=args.fonts, journal=args.series,
+                        design=args.design, alternative=args.alternative, reason=args.reason,
+                        keep=args.keep, select=args.select, standalone=args.standalone)
     except (ValueError, KeyError, OSError, ET.ParseError, pdf.FileDataError) as exc:
         cli.error(str(exc))
     print(len(result['figures']), 'figures,', result['checked_rules'], 'content rules,',
-          len(result['prompts']), 'repetition signals. Inspect the sheets manually.')
+          len(result['prompts']), 'within-batch repetition signals. Inspect the sheets manually.')
     for plate in result['figures']:
         for error in plate['errors']:
             print(plate['id'], 'content:', error)
@@ -255,4 +340,18 @@ if __name__ == '__main__':
             print(plate['id'], 'print error:', error)
         for note in audit['review']:
             print(plate['id'], 'visual review:', note)
-    raise SystemExit(0 if result['contracts_ok'] and (result['print_ok'] or not args.strict_print) else 1)
+    decision = result.get('series', {})
+    if decision:
+        print('Series:', decision['status'], 'signals:', decision.get('signals', []))
+        if decision.get('source_check') == 'manual':
+            print('Verify both sources, units and statistical definitions manually.')
+        if decision.get('skipped'):
+            print('Prior files requiring manual checks:', [r['id'] for r in decision['skipped']])
+        if args.design:
+            print('Journal:', (args.series or series.DEFAULT).resolve())
+        if decision['status'] == 'untracked':
+            print('Adjacent files only. Start --plan for persistent cross-round checks.')
+        for issue in decision.get('errors', []):
+            print(issue)
+    raise SystemExit(0 if result['contracts_ok'] and (result['print_ok'] or not args.strict_print)
+                     and decision.get('status') != 'blocked' else 1)

@@ -161,6 +161,16 @@ class BatchReviewTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(result['checked_rules'], 0)
 
+    def test_relabelled_bars_prompt_an_artwork_check(self):
+        entries = [dict(id=str(i), family=name, geometry={'family':'bar'}) for i,name in
+                   enumerate(('change','distribution','amount'))]
+        self.assertEqual(batch.repeats(entries), [dict(signal='observed', value='bar',
+                         figures=['0','1','2'], count=3, questions=[])])
+        self.assertFalse(batch.repeats(entries[:2]))
+        for entry in entries:
+            entry['family'] = 'bar'
+        self.assertEqual([p['signal'] for p in batch.repeats(entries)], ['family'])
+
     def test_invalid_entries_and_missing_files(self):
         path = self.svg('<text x="15" y="20">A</text>')
         record = dict(svg=path.name)

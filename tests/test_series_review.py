@@ -284,6 +284,121 @@ class SeriesTests(unittest.TestCase):
             evidence = dict(family=kind,horizontal_intervals=5)
             self.assertNotIn('interval',series.families(None,evidence))
 
+    def test_repeated_support_does_not_displace_new_primary(self):
+        panel = dict(task='amount', family='bar', question='How many participants contributed?')
+        history = []
+        for task, family in [('survival','survival'), ('diagnostic','roc'), ('spatial','spatial')]:
+            design = self.load(self.request(task, task=task, family=family, panels=[panel]))
+            series.validate(design)
+            evidence = dict(family='bar', horizontal_intervals=0)
+            self.assertFalse(series.assess(design, history, evidence))
+            history.append(dict(id=task, task=task, families=series.families(design, evidence),
+                                **series.roles(design, evidence)))
+        amount = self.load(self.request('New', task='amount', family='bar', alternative='distribution'))
+        result = series.planning(amount, history)
+        self.assertEqual(result['support_history']['bar'], ['survival','diagnostic','spatial'])
+        self.assertNotIn('bar', result['main_history'])
+        self.assertFalse(series.assess(amount, history))
+        self.assertFalse(series.assess(amount, history, evidence))
+
+    def test_optional_reference_index_is_advisory_and_local(self):
+        path = self.root/'local-library.json'
+        view = series.consider('change',self.journal)
+        self.assertNotIn('local_library',batch.reference_hint(view,batch.local_library(path)))
+        def write(name, note='Shared baseline and counts'):
+            path.write_text(json.dumps(dict(directory='not-mounted',plates={name:note})),'utf8')
+        write('Example/Panel 3.png')
+        preview = batch.reference_hint(view,batch.local_library(path))
+        self.assertIn('Example/Panel 3.png',preview['local_library']['plates'])
+        self.assertFalse(self.journal.exists())
+        for filename in ('../not.png', '/a.png', 'C:\\a.png', 'x/../test.png', 'test.txt'):
+            write(filename)
+            with self.assertRaises(ValueError): batch.local_library(path)
+        write('ok.pdf', [])
+        with self.assertRaises(ValueError): batch.local_library(path)
+
+    def test_consider_is_read_only_and_respects_project_scope(self):
+        def consider(*args, code=0):
+            call = subprocess.run([sys.executable, '-B', str(SCRIPTS/'batch_review.py'),
+                                   '--consider', 'distribution', *map(str,args)], cwd=self.root,
+                                  capture_output=True, timeout=30)
+            self.assertEqual(call.returncode, code, (call.stdout, call.stderr))
+            if code == 0:
+                return json.loads(call.stdout)
+        empty = consider()
+        self.assertEqual(empty['task'], 'distribution')
+        self.assertEqual(empty['main_history'], {})
+        self.assertIn('ecdf',empty['suggestions'])
+        self.assertIn('ecdf',series.consider('change')['suggestions'])
+        targets = series.consider('threshold',self.journal)
+        self.assertIn('ties',targets['comparison'])
+        self.assertIn('ecdf',targets['suggestions'])
+        self.assertIn('distribution',targets['suggestions'])
+        self.assertEqual(empty['recent_choices'], [])
+        self.assertIn('reference',empty['reference_check'])
+        self.assertFalse(list(self.root.iterdir()))
+        for extra in [('--out','new'), ('--plan','input.json'), ('--standalone',),
+                      ('--select','primary'), ('source.svg',), ('--design','stale.json')]:
+            consider(*extra, code=2)
+        self.assertFalse(list(self.root.iterdir()))
+        finals = self.root/'figures'
+        finals.mkdir()
+        art = self.pair('Previous')
+        for file in art, art.with_suffix('.pdf'):
+            file.rename(finals/file.name)
+        self.assertEqual(consider()['main_history'], {'interval':['Previous']})
+        self.assertFalse(self.journal.parent.exists())
+        custom = self.root/'other/history.json'
+        self.assertFalse(consider('--series',custom)['main_history'])
+        self.assertEqual(consider('--prior',finals,'--series',custom)['main_history'], {'interval':['Previous']})
+        self.assertFalse(custom.parent.exists())
+        with series.journal(self.journal, create=True) as book:
+            book['records'].append(dict(id='A',digest='a',families=['bar','matrix'], primary='matrix',
+                                        support=['bar'], observed='matrix', color=dict(
+                                            reference='Local plate',reason='Labels match',colors={'甲':'#257D8B'})))
+        before = self.journal.read_bytes(), self.journal.stat().st_mtime_ns
+        with series.journal(self.journal):
+            result = consider()
+            self.assertEqual(result['color_history'], {'甲':'#257D8B'})
+            self.assertEqual(result['main_history'], {'matrix':['A']})
+            self.assertEqual(result['support_history'], {'bar':['A']})
+            self.assertEqual(result['recent_choices'], [dict(id='A',primary='matrix',observed='matrix',reference='Local plate')])
+        self.assertEqual(before, (self.journal.read_bytes(), self.journal.stat().st_mtime_ns))
+
+    def test_observed_bars_survive_a_semantic_rename_across_calls(self):
+        first = self.plan('First', task='change', family='waterfall', alternative='paired')
+        self.finish(self.pair('Before','bar'), first)
+        original = self.load()['records'][0]
+        self.assertEqual((original['primary'], original['support'], original['observed']), ('waterfall', [], 'bar'))
+        second = self.plan('Second', task='amount', family='bar', alternative='distribution')
+        plan = self.load(second)
+        self.assertEqual(plan['main_history']['bar'], ['First'])
+        self.assertEqual(plan['suggestions'][0], 'distribution')
+        self.assertIn('changed-task:bar', plan['signals'])
+        self.assertTrue(plan['comparison'])
+        # A renamed second bar can be caught only once the artwork has been measured.
+        renamed = self.plan('Second', task='distribution', family='distribution', alternative='ecdf')
+        self.assertFalse(self.load(renamed)['signals'])
+        proof = self.finish(self.pair('After','bar'), renamed, code=1)
+        self.assertIn('changed-task:bar', proof['series']['signals'])
+        self.assertEqual(len(self.load()['records']), 1)
+
+    def test_distinct_questions_sharing_primitives_and_comparable_exception(self):
+        history = [dict(id='F01', primary='survival', observed='line', task='survival', families=['line','survival'])]
+        for task, family in [('diagnostic','roc'), ('distribution','ecdf'), ('distribution','density'),
+                             ('diagnostic','calibration'), ('agreement','agreement'), ('spatial','spatial')]:
+            design = self.load(self.request('F02', task=task, family=family))
+            series.validate(design)
+            self.assertFalse(series.assess(design, history, dict(family='line',horizontal_intervals=0)))
+        self.assertEqual(set(series.COMPARISON), set(series.TASKS))
+        self.finish(self.pair('X','bar'), self.plan('X', task='amount', family='bar', alternative='distribution'))
+        self.finish(self.pair('Y','bar'), self.plan('Y', task='amount', family='bar', alternative='distribution'),
+                    '--keep', 'comparable', '--reason', 'Same eligible cohort counts in both study periods')
+        last = self.load(self.plan('Z', task='amount', family='bar', alternative='distribution'))
+        self.assertEqual(last['main_history']['bar'], ['X','Y'])
+        self.assertIn('recurring:bar', last['signals'])
+        self.assertEqual(last['suggestions'][0], 'bar')
+
 
 if __name__ == '__main__':
     unittest.main()

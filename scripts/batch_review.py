@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 import xml.etree.ElementTree as ET
 
 import pymupdf as pdf
@@ -14,6 +15,36 @@ import series_review as series
 from layout_guard import length, print_check, PT
 from palettes import palettes, paper_mix
 from style_guard import tag, _vertices, _offset
+
+
+def local_library(path=None):
+    """Optional, machine-local visual notes. No directory scan or reference file access."""
+    path = path or Path(__file__).resolve().parents[1]/'references'/'local-library.json'
+    if not path.exists():
+        return None
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 65536:
+        raise ValueError('Expected a small regular local-library.json')
+    data = series._load(path)
+    if (not isinstance(data,dict) or set(data) != {'directory','plates'}
+            or not isinstance(data['directory'],str) or not data['directory'].strip()
+            or not isinstance(data['plates'],dict) or not 1 <= len(data['plates']) <= 64):
+        raise ValueError('Local library needs a directory and 1–64 plate descriptions')
+    for name, note in data['plates'].items():
+        parts = name.replace('\\','/').split('/')
+        if (any(p in ('','.','..') for p in parts) or ':' in name or not name.isprintable()
+                or Path(name).suffix.lower() not in {'.jpg','.jpeg','.png','.pdf'}
+                or not isinstance(note,str) or not note.strip() or not note.isprintable() or len(note)>300):
+            raise ValueError('Use relative image names and short, single-line visual descriptions')
+    return data
+
+
+def reference_hint(view, library):
+    if library:
+        view['local_library'] = library
+        view['reference_check'] = ('When permitted, open a relevant original from local_library before choosing a chart. '
+            'Use prior manuscript artwork for continuity. Inspect the actual linked panels, '
+            'not just the index. Include --reference on review. Respect any user restrictions.')
+    return view
 
 
 def anchors(target, parents, ids, counted):
@@ -158,6 +189,13 @@ def repeats(records):
             if len(rows) >= 3 and (len(questions) >= 2 or len(rows)*2 >= len(records)):
                 flags.append(dict(signal=key, value=value, figures=[r['id'] for r in rows],
                                   count=len(rows), questions=questions))
+    # Manifest authors may use different task names for visually identical bars.
+    # Keep this as a visual prompt, never infer scientific intent from rectangles.
+    for kind in ('bar', 'stack'):
+        rows = [r for r in records if r.get('geometry', {}).get('family') == kind]
+        if len(rows) >= 3 and len({r.get('family') or kind for r in rows}) > 1:
+            flags.append(dict(signal='observed', value=kind, figures=[r['id'] for r in rows],
+                              count=len(rows), questions=sorted({r['question'] for r in rows if r.get('question')})))
     return flags
 
 
@@ -315,8 +353,9 @@ def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None, reference
 if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('source', type=Path, nargs='?')
+    cli.add_argument('--consider', choices=sorted(series.TASKS), help='Read-only: examine a question before choosing a chart')
     cli.add_argument('--plan', type=Path, help='Before drawing: design JSON to compare against this project')
-    cli.add_argument('--prior', type=Path, help='Directory containing previous final pairs for --plan')
+    cli.add_argument('--prior', type=Path, help='Directory containing previous final pairs for --consider or --plan')
     cli.add_argument('--series', type=Path, help='Project journal (default lab-notebook/figure-series.json)')
     cli.add_argument('--design', type=Path, help='Saved plan.json for a single finished SVG')
     cli.add_argument('--reference', type=Path, help='Place a local reference next to one rendered figure for review')
@@ -326,18 +365,32 @@ if __name__ == '__main__':
     cli.add_argument('--reason', help='Describe the comparison or the scientific reason for reuse')
     cli.add_argument('--keep', choices=['interval','specified','comparable'], help='Justified reuse exception')
     cli.add_argument('--standalone', action='store_true', help='Inspect only, without project history')
-    cli.add_argument('--out', required=True, type=Path)
+    cli.add_argument('--out', type=Path, help='Fresh output directory, required except for --consider')
     cli.add_argument('--strict-print', action='store_true', help='also fail on print errors')
     cli.add_argument('--print-width-mm', type=float, help='final insertion width, defaults to PDF width')
     cli.add_argument('--min-pt', type=float, default=8., help='minimum type at print width (default 8 pt)')
     cli.add_argument('--fonts', nargs='+', help='permitted PDF font families, quote multi-word names')
     args = cli.parse_args()
     try:
+        if args.consider:
+            allowed = {'--consider', '--prior', '--series'}
+            if args.source or any(a.split('=',1)[0] not in allowed for a in sys.argv[1:] if a.startswith('--')):
+                cli.error('--consider is read-only. Use only --series and --prior with it')
+            view = series.consider(args.consider, args.series, args.prior)
+            print(json.dumps(reference_hint(view, local_library()), ensure_ascii=not sys.stdout.encoding.lower().startswith('utf'), indent=2))
+            raise SystemExit(0)
+        if not args.out:
+            cli.error('--out is required for planning or review')
         if args.plan:
             if any((args.source, args.design, args.reference, args.alternative, args.reason, args.keep, args.standalone,
                     args.select != 'primary')):
                 cli.error('Use --plan separately, before drawing')
+            library = local_library()
             decision = series.prepare(args.plan, args.out, args.series, args.prior)
+            if library:
+                reference = decision['design'].get('color',{}).get('reference','')
+                if not any(Path(k).name in reference for k in library['plates']):
+                    print('Local references are available. If permitted compare an original, not just the previous figure or bundled examples. See --consider for the local index.')
             print('Journal:', (args.series or series.DEFAULT).resolve())
             print('Manuscript colours:', decision['color_history'])
             if decision['source_cards']:
@@ -346,8 +399,10 @@ if __name__ == '__main__':
                     print('Review a single-card candidate first. Keep cross-card inks when justified by the reference, readability or prior roles.')
             for issue in decision['color_issues']:
                 print('Resolve before drawing:', issue)
-            print('Recent:', [(r['id'],r['families']) for r in decision['recent']])
+            print('Recent main structures:', decision['main_history'])
+            print('Supporting panels:', decision['support_history'])
             print('Suggested:', decision['suggestions'], 'Signals:', decision['signals'])
+            print('Compare for this question:', decision['comparison'])
             print('Compare a rendered alternative or justify reuse.' if decision['signals']
                   else 'Recheck the actual geometry after drawing.')
             print('Saved', args.out/'plan.json')
@@ -381,6 +436,8 @@ if __name__ == '__main__':
     decision = result.get('series', {})
     if decision:
         print('Series:', decision['status'], 'signals:', decision.get('signals', []))
+        if 'primary' in decision:
+            print('Main:', decision['primary'], 'Supporting:', decision['support'], 'Observed:', decision['observed'])
         manual = decision.get('color_review',{}).get('manual_names')
         if manual:
             print('Verify group-to-ink mapping manually (no matching export name):', manual)

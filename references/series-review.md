@@ -4,15 +4,19 @@
 
 ## 单张连续出图
 
-新项目第一轮也使用下列两步。固定项目根目录为工作目录。默认历史是 `lab-notebook/figure-series.json`。从别的工作目录运行，或同一项目内分稿件管理时，**两步都用同一条** `--series <稿件目录>/lab-notebook/figure-series.json`。别把它放在逐轮清空的临时目录、全局安装目录或共享到不同项目。输出和计划目录每次取新名称。
+每轮在同一项目根目录工作。默认历史是 `lab-notebook/figure-series.json`。从别的目录运行，或同一项目内分稿件管理时，**每步使用同一条** `--series <稿件目录>/lab-notebook/figure-series.json`。别把它放在逐轮清空的临时目录、全局安装目录或共享到不同项目。输出、计划和复现脚本按图号另存。
 
-先写本轮 `design.json`。以下黑白图示例仅含基础字段，彩色图须按下文补充 `color`，主图或重要图设 `"important": true`。单图交付同样可以保留内部备选。
+还没有决定图型时，先从下表选最贴近主读数的任务。例如 `python -B scripts/batch_review.py --consider distribution`。这一步只读，不创建历史，不加 `--out`。看 `comparison` 提醒要保留的证据，结合 `main_history` 与 `support_history` 中的图号打开上轮实图。检查 `color_history` 中已约定的同名组色。没有历史时也先检查本题的粒度和备选。若有明确来源可加 `--prior`，首次正式计划须再次传入。候选顺序不是定论，先排除缺少数据的选项。
+
+可在本机安装的 `references/local-library.json` 配置私人参考目录及面板观察，例如 `{"directory":"~/MyFigures","plates":{"Study/A.png":"同一访视的轨迹与分布按时点对齐"}}`。键是相对图名，支持 JPEG、PNG、单页 PDF，最多 64 条。索引可省略，仅在安装位置读取。`--consider` 会显示这些本地提示，不扫描目录、不读取原图，也不将索引写入计划或历史。按授权范围实际打开原图，优先遵守用户的访问限制。上轮成图适合核对组色与字号，不能单独代替构图参照。私人索引及对照校样不随公共仓库或便携包分发。
+
+再写本轮 `design.json`。以下黑白图示例仅含基础字段，彩色图须按下文补充 `color`，主图或重要图设 `"important": true`。单图交付同样可以保留内部备选。
 
 ```json
 {
-  "id": "F01", "question": "哪些类别的总产出更大？",
-  "unit": "独立批次，kg", "readout": "各组均值与样本标准差，原始观测保留",
-  "task": "amount", "family": "bar", "alternative": "distribution"
+  "id": "F01", "question": "哪些组别的批次产量集中在规格线附近？",
+  "unit": "独立批次，kg", "readout": "每组实测分布及达到规格的比例",
+  "task": "distribution", "family": "distribution", "alternative": "ecdf"
 }
 ```
 
@@ -29,27 +33,34 @@ python -B scripts/batch_review.py --plan design.json --out lab-notebook/F01-plan
 python -B scripts/batch_review.py figures/F01.svg --design lab-notebook/F01-plan/plan.json --out lab-notebook/F01-check --strict-print --fonts Arial
 ```
 
-| task | 优先候选 family |
+| task | 可选 family |
 |---|---|
 | amount | bar、distribution |
 | composition | stack、matrix |
 | transition | flow、matrix |
-| distribution | distribution、scatter |
+| distribution | distribution、ecdf、density、scatter |
+| threshold | ecdf、distribution、scatter。阈值和达标人数是主要读数，保留恰等于界值的观测 |
 | interval | interval |
-| paired | paired、scatter |
+| paired | paired、scatter、distribution |
 | profile | matrix、bar |
-| trend | line、matrix |
-| association | scatter、matrix |
+| trend | line、matrix、paired |
+| association | scatter、matrix、density |
+| survival | survival、line |
+| spatial | spatial、scatter、matrix |
+| agreement | agreement、scatter、paired |
+| diagnostic | roc、calibration、matrix、line |
 | overlap | upset、venn |
-| change | waterfall、bar、paired |
+| change | waterfall、bar、paired、distribution、ecdf |
 | other | other，记录具体读法 |
 
-整版还要在设计中填 `panels` 数组，各元素均须有 `question`、`task`、`family`。以主读数为整图任务。无论哪个入口画图，先列清同一图的完整数据、零点、分母、量纲、估计和不确定性，再选两个不同家族。历史里同一图 ID 的修订不当成新图。
+顶层 `task` 与 `family` 表示主证据。组合图另用 `panels` 数组记录附属读数，各元素均须有 `question`、`task`、`family`。例如以分布为主、另给阈值曲线，可加 `"panels":[{"question":"阈值移动后达标率如何变化","task":"distribution","family":"ecdf"}]`。图例和共轴样本数无需伪报独立面板。先列清完整数据、零点、分母、量纲、估计和不确定性，再选两种有实质区别的画法。同一 ID 的修订不当成新图。
+
+登记中的 `primary` 是计划主图，`support` 是辅助类别，`observed` 来自实际几何。查 `recent_choices` 中过去六幅的主读数和参考记录，判断上次的参照还能否支撑本题。旧记录仍能读取，未注明主次的图需查看原稿。同一类辅助面反复出现可维持组图的阅读顺序。新图若和前图只有任务名不同、主体轮廓相同，要检查是否掩盖新的研究关系。几何相近也可能有充分理由，例如经验分布与生存曲线都有阶梯，后者必须核实删失和风险集。方向、图例和表格变化均不能单独证明新结构。
 
 计划返回建议与信号。重要图、任务与图型不匹配、多个问题沿用同一画法、与最近六幅中两幅同型或沿用不同任务的图型时，需实际对照。验收会根据当时的历史和成图重新判断。只有配色相同无需换色。对照使用同一份数据、估计定义和最终栏宽。主读数或统计含义丢失的方案淘汰。示例在第二条命令后增加：
 
 ```sh
---alternative trials/F01.svg --reason "主稿保留柱高与全部观测，分布稿的组均值较难直接比较"
+--alternative trials/F01.svg --reason "主稿保留每个批次在规格线附近的位置，单独的阶梯稿不便检查相同读数的重复批次"
 ```
 
 位置参数永远放要交付的那一稿。选择计划中的第二种方案时加 `--select alternative`，把另一稿放在 `--alternative` 后。两稿均需同名 PDF。打开联系表和原宽图，追踪具体数值并记录取舍。仅改点径、颜色或标题不能充当新结构。若用户明确指定、同任务同图型同单位需直接可比、或本题必须读效应区间，分别使用 `--keep specified`、`--keep comparable`、`--keep interval` 并附 `--reason` 说明具体依据。不可为做花样改画不合统计含义的图。
@@ -58,6 +69,7 @@ python -B scripts/batch_review.py figures/F01.svg --design lab-notebook/F01-plan
 
 - [项目历史](../scripts/series_review.py)只记项目标识、图号、设计摘要、文件摘要和图形类别。勿在问题或读数中填个人标识。计划与项目绑定，别把别篇文章的计划复制过来。相同 ID 修订后替换旧记录，重复运行不增加次数，给同一 SVG 换 ID 会被拦截。两人并行时，验收时重读历史。锁冲突等另一进程写完重试，同号版本有变化则重做计划。历史损坏应从备份恢复，禁止清空后跳过重复检查。
 - [图形识别](../scripts/mark_profile.py)用单页矢量 PDF 的实际线段、点、柱、网格、分布轮廓和流带提供线索，另查 SVG 区间对象。四分位横线、柱上误差帽和矩阵旁的范围不直接等同于森林图。形态判断无法理解科学含义，复杂拼版、栅格、罕见图形可能无法分辨。识别不足时回到单面核对，保留待审状态，不能把改名当换图。
+- 识别结果可含柱方向、边缘分布、阶梯线段、配对线和分面点云。成员矩阵与计数柱按对齐关系判断。曲线流带需在两端连接对应节点且两端等宽，避免把转移图的节点误作独立柱。相同点云从合并变成分面时，需主框数不同、点数一致且归一化位置分布相符。坐标比较不证明受试者身份。两种散点若只是改画不同变量，几何识别可能不区分，另留手工对照并选择确有结构差异的备选。不要把有删失的阶梯当成普通经验分布。
 - 两稿的目标宽度相差超过 0.15 mm 时会拦截。需要同宽缩放时，用 `--print-width-mm` 指定共同宽度并复查缩放后字号。保留与 `figures/` 同级的绘图记录。能核实两稿的输出摘要时比对其中的输入摘要和单位。复制出来的单张成图、自写脚本或缺少这些记录时，`source_check: manual` 表示需手工回查两稿原表、单位、误差和变换。自动比对通过也不能代替逐值核对。
 - 查 `review.json` 的 `series`。只有 `recorded` 或 `unchanged` 表示登记成功。`blocked` 表示内容、实际印刷或跨轮检查失败，退出 1，不会将失败稿计入历史。改稿用新验收目录。所有目检与解释单独记在项目日志，`visual_review` 不会被脚本自动签字。
 - 旧式单图命令在当前工作目录内尝试对照同目录成图，返回 `untracked`，不写历史。已启用默认项目历史后，漏掉计划的单图登记会报错。明确只检查已有原稿用 `--standalone`。批量清单、目录审查、只做配色和版式检查均不能替代逐张登记。

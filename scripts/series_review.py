@@ -15,11 +15,34 @@ from palettes import SOURCES, _unique_keys, paper_mix
 # These are starting points, not a quota. Repeated intervals can be essential.
 TASKS = {
     'amount': ('bar', 'distribution'), 'composition': ('stack', 'matrix'),
-    'transition': ('flow', 'matrix'), 'distribution': ('distribution', 'scatter'),
-    'interval': ('interval',), 'paired': ('paired', 'scatter'),
-    'profile': ('matrix', 'bar'), 'trend': ('line', 'matrix'),
-    'association': ('scatter', 'matrix'), 'overlap': ('upset', 'venn'),
-    'change': ('waterfall', 'bar', 'paired'), 'other': ('other',)
+    'transition': ('flow', 'matrix'), 'distribution': ('distribution', 'ecdf', 'density', 'scatter'),
+    'threshold': ('ecdf', 'distribution', 'scatter'),
+    'interval': ('interval',), 'paired': ('paired', 'scatter', 'distribution'),
+    'profile': ('matrix', 'bar'), 'trend': ('line', 'matrix', 'paired'),
+    'association': ('scatter', 'matrix', 'density'), 'overlap': ('upset', 'venn'),
+    'survival': ('survival', 'line'), 'spatial': ('spatial', 'scatter', 'matrix'),
+    'agreement': ('agreement', 'scatter', 'paired'),
+    'diagnostic': ('roc', 'calibration', 'matrix', 'line'),
+    'change': ('waterfall', 'bar', 'paired', 'distribution', 'ecdf'), 'other': ('other',)
+}
+COMPARISON = {
+    'amount': 'Distinguish totals from independent replicates. With raw values compare spread plus a summary, not just ranked means.',
+    'composition': 'Compare whole-to-part profiles against a matrix with denominators. Marginal totals alone do not establish transitions.',
+    'transition': 'Check the same IDs at both stages. Compare ribbons with an origin-by-destination matrix and totals. Show missing visits.',
+    'distribution': 'Compare individual observations and quantiles with empirical cumulative probabilities. Show independent units and ties.',
+    'threshold': 'Align the raw observations and empirical attainment curve in the same units. Count exact ties with the stated rule. Mark the numerator and eligible denominator. A single aggregate count cannot reconstruct the curve.',
+    'interval': 'Align effects, bounds and denominators on a shared null. Preserve uncertainty even if this requires the same geometry.',
+    'paired': 'Keep pair IDs. Compare endpoints with within-pair differences, retaining missing pairs and the sign convention.',
+    'profile': 'Align rows with a second measured quantity or sample annotation. Keep order, scale, zero and missingness explicit.',
+    'trend': 'Compare true-time trajectories to aligned profiles or small multiples. Do not join unrelated groups or conceal gaps.',
+    'association': 'Compare a joint view with aligned marginals or strata. Retain denominators and avoid implying agreement or causation.',
+    'overlap': 'Use exact combinations with aligned counts versus small-set overlaps. Preserve exclusive counts and the none category.',
+    'change': 'Compare paired differences with their distribution. If attainment and spread matter more than individual ranks, consider the threshold task. A bridge needs additive terms of the same total.',
+    'survival': 'Keep the risk set aligned to actual time. Show censoring and event definition. Do not substitute a distribution of event times.',
+    'spatial': 'Check coordinates, orientation and units. Align the map with a measured region or distance profile, preserving sample identity.',
+    'agreement': 'Compare measurements to the identity line and show signed differences against pair means. Correlation cannot establish agreement.',
+    'diagnostic': 'Distinguish ranking, calibration and threshold counts. ROC needs scores and outcomes, calibration needs probabilities.',
+    'other': 'State the primary readout and a genuinely different encoding. Reuse panels only where they preserve a needed comparison.'
 }
 FAMILIES = set().union(*TASKS.values())
 WINDOW = 6
@@ -134,6 +157,19 @@ def validate(design):
         raise ValueError('Propose a distinct alternative family before drawing')
 
 
+def _read_book(path):
+    data = _load(path)
+    if (not isinstance(data, dict) or data.get('version') != 1 or not _text(data.get('project'))
+            or not isinstance(data.get('records'), list) or
+            not all(isinstance(r, dict) and _text(r.get('id')) and _text(r.get('digest')) and
+                    isinstance(r.get('families'), list) and all(_text(x) for x in r['families']) and
+                    all(_text(r[k]) for k in ('primary','observed') if k in r) and
+                    isinstance(r.get('support', []), list) and all(_text(x) for x in r.get('support', []))
+                    for r in data['records'])):
+        raise ValueError('Invalid series journal, restore it before continuing')
+    return data
+
+
 @contextmanager
 def journal(path, *, create=False):
     """Serialize read/compare/replace. Never overwrite a malformed or busy notebook."""
@@ -149,13 +185,7 @@ def journal(path, *, create=False):
         raise ValueError(f'Series in use, retry after the other review finishes: {lock}') from None
     try:
         fresh = create and not path.exists()
-        data = dict(version=1, project=uuid4().hex, records=[]) if fresh else _load(path)
-        if (not isinstance(data, dict) or data.get('version') != 1 or not _text(data.get('project'))
-                or not isinstance(data.get('records'), list) or
-                not all(isinstance(r, dict) and _text(r.get('id')) and _text(r.get('digest')) and
-                        isinstance(r.get('families'), list) and all(_text(x) for x in r['families'])
-                        for r in data['records'])):
-            raise ValueError('Invalid series journal, restore it before continuing')
+        data = dict(version=1, project=uuid4().hex, records=[]) if fresh else _read_book(path)
         before = _json(data)
         yield data
         if fresh or before != _json(data):
@@ -186,6 +216,58 @@ def families(design, evidence=None):
     return sorted(kinds - {'other'})
 
 
+def roles(design, evidence=None):
+    """Separate manuscript intent from nonsemantic PDF evidence and supporting panels."""
+    observed = (evidence or {}).get('family', 'other')
+    if observed == 'other' and evidence:
+        observed = evidence.get('template_family') or observed
+    primary = design['family'] if design else observed
+    support = {p['family'] for p in design.get('panels', [])} if design else set()
+    if evidence:
+        support.update(evidence.get('marginals', []))
+    return dict(primary=primary, support=sorted(support - {primary, 'other'}), observed=observed)
+
+
+def main_kinds(row):
+    # Old journals have no panel roles. Keep the original conservative interpretation.
+    if 'primary' not in row:
+        return set(row['families']) - {'other'}
+    primary = row['primary']
+    observed = row.get('observed', 'other')
+    kinds = {primary}
+    # A rank-labelled bar is still a bar. Conversely, stairs and scatter clouds
+    # alone cannot tell a survival curve from an ECDF, or a map from agreement.
+    if primary == 'other' or (observed in ('bar', 'stack', 'interval') and observed not in row.get('support', [])):
+        kinds.add(observed)
+    return kinds - {'other'}
+
+
+def planning(design, history):
+    main, support = {}, {}
+    for row in history:
+        for kind in sorted(main_kinds(row)):
+            main.setdefault(kind, []).append(row['id'])
+        for kind in row.get('support', []):
+            support.setdefault(kind, []).append(row['id'])
+    choices = TASKS[design['task']]
+    # Order only within the scientific question. A repeated cohort comparison
+    # with the same units may need identical axes and geometry.
+    comparable = any(r.get('task') == design['task'] and r.get('unit') == design.get('unit')
+                     and 'unit' in design for r in history)
+    if not comparable:
+        choices = sorted(choices, key=lambda kind: len(main.get(kind, ())))
+    # Show what was being compared so a new session can distinguish intended
+    # comparability from repeated use of an unrelated template.
+    recent_choices = []
+    for row in history:
+        item = {k: row[k] for k in ('id','task','unit','readout','primary','observed','bar_orientation') if k in row}
+        if row.get('color'):
+            item['reference'] = row['color'].get('reference')
+        recent_choices.append(item)
+    return dict(main_history=main, support_history=support, recent_choices=recent_choices,
+                suggestions=list(choices), comparison=COMPARISON[design['task']])
+
+
 def prior(directory, exclude=()):
     """Read only adjacent pairs. Never recurse into unrelated projects or ingest raw data."""
     directory = Path(directory)
@@ -201,7 +283,7 @@ def prior(directory, exclude=()):
         try:
             evidence = profile(svg.with_suffix('.pdf'))
             records.append(dict(id=svg.stem, digest=sha256(svg.read_bytes()).hexdigest(),
-                                imported=True, families=families(None, evidence)))
+                                imported=True, families=families(None, evidence), **roles(None, evidence)))
         except (OSError, ValueError, pdf.FileDataError) as exc:
             skipped.append(dict(id=svg.stem, error=str(exc)))
     return records, skipped
@@ -234,8 +316,8 @@ def assess(design, history, evidence=None):
         for kind in {p['family'] for p in panels} - {'other'}:
             if len({p['task'] for p in panels if p['family'] == kind}) > 1:
                 signals.append('different-panel-tasks:' + kind)
-    for kind in families(design, evidence):
-        matches = [r for r in history if kind in r['families']]
+    for kind in main_kinds(roles(design, evidence)):
+        matches = [r for r in history if kind in main_kinds(r)]
         if len(matches) >= 2:
             signals.append('recurring:' + kind)
         elif matches and design and matches[-1].get('task') not in (None, design['task']):
@@ -246,26 +328,49 @@ def assess(design, history, evidence=None):
     return sorted(set(signals))
 
 
-def prepare(source, out, series=None, prior_dir=None):
-    design = _load(source)
-    validate(design)
+def _previous(series, prior_dir):
     # Only use the conventional finals directory when starting the local default
     # journal. A separate manuscript with --series must never inherit its neighbours.
     if prior_dir is None and series is None and not DEFAULT.exists() and Path('figures').is_dir():
         prior_dir = Path('figures')
-    previous, skipped = prior(prior_dir) if prior_dir else ([], [])
+    return prior(prior_dir) if prior_dir else ([], [])
+
+
+def _merge(records, previous):
+    ids = {r['id'] for r in records}
+    hashes = {r['digest'] for r in records}
+    # Import once, as older context. A second --prior must not reorder current work.
+    records[:0] = [r for r in previous if r['id'] not in ids and r['digest'] not in hashes]
+
+
+def consider(task, series=None, prior_dir=None):
+    """Read an atomic snapshot, without creating project files, directories or locks."""
+    if task not in TASKS:
+        raise ValueError(f'Choose task from {list(TASKS)}')
+    path = Path(series or DEFAULT)
+    if path.is_symlink():
+        raise ValueError('Use a regular project-local journal file')
+    previous, skipped = _previous(series, prior_dir)
+    records = _read_book(path)['records'] if path.exists() else []
+    _merge(records, previous)
+    return dict(task=task, skipped=skipped, color_history=color_history(records),
+                reference_check='Inspect the supplied or authorized local reference collection before bundled examples. Look for linked panels that preserve the relationship, not just a matching mark or colour.',
+                **planning(dict(task=task), recent(records, None)))
+
+
+def prepare(source, out, series=None, prior_dir=None):
+    design = _load(source)
+    validate(design)
+    previous, skipped = _previous(series, prior_dir)
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise ValueError('choose a fresh output directory')
     with journal(series or DEFAULT, create=True) as book:
-        ids = {r['id'] for r in book['records']}
-        hashes = {r['digest'] for r in book['records']}
-        # Import once, as older context. A second --prior must not reorder current work.
-        book['records'][:0] = [r for r in previous if r['id'] not in ids and r['digest'] not in hashes]
+        _merge(book['records'], previous)
         history = recent(book['records'], design['id'])
         baseline = next((r['digest'] for r in book['records'] if r['id'] == design['id']), None)
         result = dict(project=book['project'], design=design, baseline=baseline, skipped=skipped,
-                      recent=history, suggestions=TASKS[design['task']], signals=assess(design, history))
+                      recent=history, signals=assess(design, history), **planning(design, history))
         result['color_history'] = color_history(book['records'])
         result['color_issues'] = check_color(book['records'], design)
         result['source_cards'] = color_review(design)['source_cards']
@@ -409,7 +514,8 @@ def decide(book, plan, record, alternative, *, reason=None, keep=None, select='p
             errors.append('An interval exception requires an interval question')
         if keep == 'comparable' and ('unexpected-intervals' in signals or
                 not any(r.get('task') == design['task'] and r.get('unit') == design['unit']
-                        and design['family'] in r['families'] for r in previous)):
+                        and (design['family'] == r['primary'] if 'primary' in r else design['family'] in r['families'])
+                        for r in previous)):
             errors.append('Comparability requires a prior matching task, unit and family')
     elif signals:
         errors.append('Render a structural alternative or justify a scientifically necessary repetition')
@@ -417,6 +523,7 @@ def decide(book, plan, record, alternative, *, reason=None, keep=None, select='p
         errors.append('Supply --reason describing the actual comparison or reason for reuse')
     result = dict(status='blocked' if errors else 'ready', id=uid, recent=previous, signals=signals,
                   same_palette=same, design=design, keep=keep, reason=reason,
+                  **roles(design, evidence),
                   color_review=color_review(design,exported=record.get('provenance', {}).get('colors')),
                   skipped=plan['skipped'], errors=errors)
     if alternative:
@@ -429,8 +536,11 @@ def register(book, decision, record):
     design = decision['design']
     saved = dict(id=design['id'], digest=record['svg_sha256'], task=design['task'],
                  families=families(design, record['geometry']), palette=record['palette'],
+                 **roles(design, record['geometry']),
                  question=design['question'], unit=design['unit'], readout=design['readout'],
                  pdf_sha256=record['print']['pdf_sha256'], keep=decision['keep'], reason=decision['reason'])
+    if record['geometry'].get('bar_orientation'):
+        saved['bar_orientation'] = record['geometry']['bar_orientation']
     if 'color' in design:
         saved['color'] = design['color']
         saved['actual_inks'] = record['inks']

@@ -6,3 +6,4 @@ __pycache__/
 /build/
 .DS_Store
 Thumbs.db
+references/local-library.json

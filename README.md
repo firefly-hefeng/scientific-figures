@@ -148,14 +148,15 @@ python scripts/render.py all --out build
 
 ### 检查新图
 
-**每轮只交一张图**也要先查同稿历史。按[单张连续出图](references/series-review.md)写清要读的量和备选图型，在同一个项目根目录分两步执行。以下脚本路径换成实际安装位置。第一条在绘制前执行，第二条在成图目检后执行。
+**每轮只交一张图**也先看同稿最近的主图和辅助面。未确定图型时用 `--consider` 只读查询，下面以分布问题为例。按[任务和历史说明](references/series-review.md)选择实际任务，结合[参考图的跨面关系](references/reference-plates.md#从面板之间的对应关系开始)比较两种读法。按本稿根目录运行，脚本路径换成实际安装位置。先咨询并保存计划，成图目检后登记。
 
 ```sh
+python -B scripts/batch_review.py --consider distribution
 python -B scripts/batch_review.py --plan design.json --out lab-notebook/F01-plan
 python -B scripts/batch_review.py figures/F01.svg --design lab-notebook/F01-plan/plan.json --out lab-notebook/F01-check --strict-print
 ```
 
-默认记录在该项目的 `lab-notebook/figure-series.json`。换工作目录时两步都用 `--series` 指向同一文件。重要图或重复提示需要提交结构不同的实绘备选和取舍依据。有明确统计理由时可说明为何保留同一图型。登记失败不计入历史，图形识别只辅助目检。
+默认记录在该项目的 `lab-notebook/figure-series.json`。换工作目录时各步都用 `--series` 指向同一文件。重要图或重复提示需要提交结构不同的实绘备选和取舍依据。有明确统计理由时可说明为何保留同一图型。登记失败不计入历史，图形识别只辅助目检。
 
 用户数据的命令和输入表见[柱状图](references/bars.md)、[组成与转移](references/composition.md)、[多来源矩阵](references/profile-matrix.md)和[分布](references/distribution.md)。这四组脚本的命令行与 Python `render()` 默认绘主图（`--edition main`）。用 `--edition detail` 绘查数版，分别存入独立目录。加 `--strict-colors` 可锁定原色。批量交付时按[整组审校](references/series-review.md)准备清单，运行 `python scripts/batch_review.py plan.json --out lab-notebook/review-01 --strict-print`，核对计数与分面并查看实际渲染。
 

@@ -4,6 +4,7 @@ These signals describe marks, not the scientific question. Raster data, arbitrar
 illustrations and ambiguous layouts are deliberately allowed to remain unknown.
 """
 from collections import defaultdict
+from hashlib import sha256
 from typing import NamedTuple
 
 import pymupdf as pdf
@@ -78,6 +79,7 @@ def _ribbons(paths, nodes):
 def _primitives(page):
     rects, filled, marks = set(), set(), set()
     horizontal, vertical, lines, density = set(), set(), set(), set()
+    steps, vertices, segments = set(), set(), set()
     bands = []
     # Scale gates in page units so an embedded copy retains the same evidence.
     short = min(page.rect.width, page.rect.height)
@@ -106,11 +108,21 @@ def _primitives(page):
                 if min(q.w, q.h) <= .05 or (q.w > page.rect.width*.85 and q.h > page.rect.height*.85):
                     continue
                 # Four white subplot backgrounds must not become a 2-by-2 heat map.
-                if (not stroke and fill and min(fill) > .995 and min(q.w,q.h) > short*.14):
+                if (not stroke and fill and min(fill) > .995 and
+                        (min(q.w,q.h) > short*.14 or max(q.w,q.h) > short*.25)):
                     continue
                 rects.add(q)
                 if fill is not None and min(fill) < .995:
                     filled.add(q)
+            continue
+        # Closed cubic ribbons can have only two curves and two end caps.
+        # Reuse the node and thickness checks, even for nearly square links.
+        if (fill and r.w >= short*.1 and len(items) in (3,4)
+                and len(edges) == len(items)-2 and square
+                and sum(i[0] == 'c' and abs(abs(i[-1].x-i[1].x)-r.w) < .02
+                        for i in items) == 2):
+            caps = [(i[1],i[-1]) for i in items]
+            bands.append((r,caps))
             continue
         # Circle, triangle, diamond or polygon marker. Ignore single diagonal lines.
         if (len(items) >= 2 and .55*r.h <= r.w <= 1.8*r.h and 0 < max(r.w, r.h) <= short*.16
@@ -121,16 +133,31 @@ def _primitives(page):
             if r.w >= short*.1 and len(edges) == len(items):
                 bands.append((r,edges))
         elif len(edges) == len(items) and square:
+            # An orthogonal connected trace is not a collection of whiskers.
+            # Its shape alone cannot identify a survival or cumulative estimator.
+            if (stroke and len(edges) >= 5 and min(r.w,r.h) > short*.04
+                    and max(r.w,r.h) > short*.15 and edges[0][0] != edges[-1][1]
+                    and all(a == b for (_,a),(b,_) in zip(edges,edges[1:]))
+                    and all(a.x <= b.x for a,b in edges)
+                    and sum(abs(a.y-b.y) > .02 for a,b in edges) >= 2
+                    and sum(abs(a.x-b.x) > .02 for a,b in edges) >= 2):
+                steps.add(r)
+                lines.add(r)
+                continue
             for a, b in edges:
                 seg = _box(pdf.Rect(a, b).normalize())
                 if seg.w > .1:
                     horizontal.add(seg)
                 elif seg.h > .1:
                     vertical.add(seg)
+        elif stroke and len(edges) == len(items) == 1 and max(r.w,r.h) >= short*.1:
+            a, b = edges[0]
+            segments.add((a.x, a.y, b.x, b.y))
         elif stroke and len(items) >= 2 and max(r.w,r.h) >= short*.1 and min(r.w,r.h) > .1:
             lines.add(r)
+            vertices.update((round(p.x,1),round(p.y,1)) for edge in edges for p in edge)
     ribbons = _ribbons(bands, filled)
-    return rects, filled, marks, horizontal, vertical, lines, density-set(ribbons), ribbons
+    return rects, filled, marks, horizontal, vertical, lines, density-set(ribbons), ribbons, steps, vertices, segments
 
 
 def _grid(rectangles):
@@ -154,7 +181,7 @@ def _grid(rectangles):
     return cells
 
 
-def _columns(rectangles):
+def _columns(rectangles, short):
     """Parallel fills of similar thickness sharing a baseline, including signed bars."""
     groups = defaultdict(list)
     widths = _bands(r.w for r in rectangles)
@@ -168,9 +195,10 @@ def _columns(rectangles):
             continue
         if all(.72 < r.w/r.h < 1.4 for r in group):
             continue
-        # The touching swatches of a colour key have no varying data length.
+        # Compact legend samples and touching swatches have no varying length.
         if (max(r.h for r in group)-min(r.h for r in group) < .1
-                and _extent(group).w < sum(r.w for r in group)*1.04):
+                and (max(group[0].w,group[0].h) < short*.10
+                     or _extent(group).w < sum(r.w for r in group)*1.04)):
             continue
         columns.update(group)
     return columns
@@ -258,6 +286,129 @@ def _separate(a,b):
     return a.x1 < b.x0 or b.x1 < a.x0 or a.y1 < b.y0 or b.y1 < a.y0
 
 
+def _membership(columns, marks, joins):
+    """Look for a dot matrix aligned to counts, with links ending on matrix dots."""
+    if len(columns) < 3 or len(marks) < 6 or len(joins) < 2:
+        return False
+    xs = _bands(p.x for group in (columns,marks,joins) for p in group)
+    ys = _bands(y for group in (columns,marks,joins) for p in group for y in (p.y,p.y0,p.y1))
+    dots, links = defaultdict(set), defaultdict(set)
+    for p in marks:
+        dots[xs[p.x]].add(ys[p.y])
+    for s in joins:
+        links[xs[s.x]].add((ys[s.y0],ys[s.y1]))
+    aligned = defaultdict(set)
+    for col in columns:
+        x = xs[col.x]
+        for base, sign in ((col.y1,1),(col.y0,-1)):
+            rows = frozenset(y for y in dots[x] if (y-base)*sign > .1)
+            if len(rows) >= 2:
+                aligned[ys[base],rows].add(x)
+    for (_,rows), group in aligned.items():
+        if len(group) >= 3 and sum(any(a in rows and b in rows for a,b in links[x])
+                                   for x in group) >= 2:
+            return True
+    return False
+
+
+def _margin(evidence, main):
+    """A thin detached strip sharing a substantial span of the central point cloud."""
+    if not evidence:
+        return False
+    r = _extent(evidence)
+    for a,b in ((r,main),(r.flip(),main.flip())):
+        overlap = min(a.x1,b.x1)-max(a.x0,b.x0)
+        if ((a.y1 < b.y0 or a.y0 > b.y1) and a.h < b.h*.4
+                and overlap >= .55*b.w and overlap >= .55*a.w):
+            return True
+    return False
+
+
+def _encloses(band, trace):
+    """A filled envelope follows a line's span and contains its entire trace."""
+    return (abs(band.x0-trace.x0) < .1 and abs(band.x1-trace.x1) < .1
+            and band.y0 <= trace.y0+.1 and band.y1 >= trace.y1-.1)
+
+
+def _paired(segments, points, short):
+    """Independent slopes joining marked endpoints at two common positions."""
+    if len(segments) < 4 or len(points) < 8:
+        return 0
+    # Conversion noise is much smaller than the marker radius. A line merely
+    # passing through a point, a fit or a pair of axes does not qualify.
+    x = _bands([p.x for p in points] + [u for s in segments for u in s[::2]])
+    y = _bands([p.y for p in points] + [v for s in segments for v in s[1::2]])
+    dots = {(x[p.x], y[p.y]) for p in points}
+    links = defaultdict(set)
+    for x0, y0, x1, y1 in segments:
+        a, b = sorted(((x[x0], y[y0]), (x[x1], y[y1])))
+        if a not in dots or b not in dots:
+            continue
+        for axis in (0, 1):
+            if abs(a[axis]-b[axis]) >= short*.1:
+                low, high = sorted((a[axis], b[axis]))
+                links[axis, low, high].add((a,b))
+    for axis in (0,1):
+        count, matched = 0, set()
+        for (direction, low, high), group in links.items():
+            if direction != axis or len(group) < 4:
+                continue
+            ends = {p for edge in group for p in edge}
+            if all(sum(p[axis] == pos for p in ends) >= max(4, .8*len(group)) for pos in (low,high)):
+                count += len(group)
+                matched.update(ends)
+        if len(matched) >= .75*len(dots) and len(matched) >= 1.6*count:
+            return count
+    return 0
+
+
+def _facets(h, v, points, short):
+    """Compare pooled locations in repeated coordinate frames, ignoring facet order."""
+    if not 24 <= len(points) <= 4096:
+        return None
+    # Require visible perpendicular axes sharing a corner. Do not guess
+    # separate panels from gaps between categories or the colour legend.
+    corners = defaultdict(list)
+    for side in v:
+        if side.h >= short*.12:
+            corners[side.x0,side.y1].append(side)
+    frames = {Box(bottom.x0,side.y0,bottom.x1,side.y1)
+              for bottom in h if bottom.w >= short*.12
+              for side in corners.get((bottom.x0,bottom.y0), ())}
+    if not frames or len(frames) > 64:
+        return None
+    widths, heights = _bands(r.w for r in frames), _bands(r.h for r in frames)
+    groups = defaultdict(list)
+    for r in frames:
+        groups[widths[r.w],heights[r.h]].append(r)
+    candidates = []
+    for group in groups.values():
+        if any(not _separate(a,b) for i,a in enumerate(group) for b in group[:i]):
+            continue
+        pooled = []
+        for r in group:
+            local = [((p.x-r.x0)/r.w, (p.y-r.y0)/r.h) for p in points
+                     if r.x0 <= p.x <= r.x1 and r.y0 <= p.y <= r.y1]
+            if len(local) < 6:
+                break
+            pooled.extend(local)
+        else:
+            # A separate enlargement can repeat some points. Require one
+            # dominant, equally sized set of frames in each artwork.
+            if len(pooled) >= max(24,.75*len(points)):
+                candidates.append((len(group),pooled))
+    if len(candidates) != 1:
+        return None
+    count, pooled = candidates[0]
+    # Multiple shifted grids absorb PDF rounding at bin boundaries. Each hash
+    # must cover the entire multiset, not just its range or its two marginals.
+    hashes = []
+    for shift in (0,.25,.5,.75):
+        bins = sorted((int(x*64+shift), int(y*64+shift)) for x,y in pooled)
+        hashes.append(sha256(bytes(n for pair in bins for n in pair)).hexdigest())
+    return dict(frames=count, points=len(pooled), grids=hashes)
+
+
 def profile(pdf_path):
     """Return JSON-compatible, nonsemantic evidence. Counts are geometric estimates."""
     with pdf.open(pdf_path) as doc:
@@ -265,44 +416,90 @@ def profile(pdf_path):
             raise ValueError('Use an unencrypted single-page PDF')
         page = doc[0]
         short = min(page.rect.width, page.rect.height)
-        rects, filled, marks, h, v, lines, density, ribbons = _primitives(page)
+        rects, filled, marks, h, v, lines, density, ribbons, steps, vertices, segments = _primitives(page)
+    # A confidence envelope alone should not turn a trace into a distribution.
+    density = {r for r in density if not any(_encloses(r,line) for line in lines)}
     cells = _grid(rects)
     rest = rects - cells
     boxes = _boxes(rest, h) | {r.flip() for r in _boxes([r.flip() for r in rest], [s.flip() for s in v])}
     solids = filled - cells - boxes
     flipped = [r.flip() for r in solids]
-    stacks = _stacks(solids) | {r.flip() for r in _stacks(flipped)}
-    bars = stacks | _columns(solids) | {r.flip() for r in _columns(flipped)}
+    hstack, vstack = _stacks(solids), {r.flip() for r in _stacks(flipped)}
+    stacks = hstack | vstack
+    cols = _columns(solids, short)-stacks
+    rows = {r.flip() for r in _columns(flipped, short)}-stacks
+    bars = stacks | cols | rows
+    direction = None
+    if cols or vstack:
+        direction = 'vertical'
+    if rows or hstack:
+        direction = 'mixed' if direction else 'horizontal'
     marks.update(r for r in rest-bars-boxes if .72 < r.w/r.h < 1.4 and max(r.w,r.h) < short*.105)
+    membership = (_membership(cols, marks, v) or
+                  (len(rows) >= 3 and _membership([r.flip() for r in rows],
+                     [p.flip() for p in marks], [s.flip() for s in h])))
     intervals, centers = _intervals(h, v, marks, bars, boxes, density, short)
+    if membership:
+        # A connector through an empty membership dot can resemble a forest row.
+        intervals, centers = set(), set()
     cloud = marks - centers
+    paired = _paired(segments, cloud, short) if not membership else 0
+    marginal = set()
+    overlay = False
+    if len(cloud) >= 12 and not membership:
+        main = _extent(cloud)
+        if min(main.w,main.h) >= short*.25:
+            if (cols or rows) and all(_margin(group, main) for group in (cols,rows) if group):
+                marginal.add('bar')
+            if density and not boxes and all(_margin([r], main) for r in density):
+                marginal.add('distribution')
+            # Point sequences connected by a line have many markers at vertices.
+            # A smooth fitted trace across independent points usually has very few.
+            if lines and vertices and not steps and all(not _separate(r,main) for r in lines):
+                linked = sum((round(r.x,1),round(r.y,1)) in vertices for r in cloud)
+                overlay = linked < .15*len(cloud)
     # Only promote independent regions: e.g. raw points on bars are not a second panel.
     regions = {}
     for kind, evidence, enough in [
+        ('upset', bars | marks, membership),
         ('flow', ribbons, len(ribbons)>=2),
         ('matrix', cells, len(cells)>=4),
         ('distribution', boxes | density, len(boxes)>=2 or bool(density)),
         ('stack', stacks, bool(stacks)),
         ('bar', bars-stacks, len(bars-stacks)>=2),
         ('interval', intervals, len(intervals)>=2),
-        ('line', lines, bool(lines)),
+        ('line', lines, bool(lines) and not overlay),
+        ('paired', cloud, bool(paired)),
         ('scatter', cloud, len(cloud)>=5),
     ]:
-        if enough:
+        if enough and kind not in marginal:
             extent = _extent(evidence)
             if all(_separate(extent, r) for r in regions.values()):
                 regions[kind] = extent
+    facets = _facets(h,v,cloud,short) if list(regions) == ['scatter'] else None
     return dict(family=next(iter(regions),'other'), horizontal_intervals=len(intervals),
                 bars=len(bars), markers=len(marks), matrix_cells=len(cells),
                 boxes=len(boxes), curves=len(lines), density_shapes=len(density), ribbons=len(ribbons),
-                components=list(regions))
+                bar_orientation=direction, step_paths=len(steps), marginals=sorted(marginal),
+                paired_links=paired, sloped_segments=len(segments), facets=facets, components=list(regions))
 
 
 def different(a,b):
     """Positive evidence of another mark family or a separate new data panel."""
-    known = {'interval', 'bar', 'stack', 'matrix', 'scatter', 'line', 'distribution', 'flow'}
+    known = {'interval', 'bar', 'stack', 'matrix', 'scatter', 'line', 'distribution', 'flow', 'upset', 'paired'}
     if not {a.get('family'),b.get('family')} <= known:
         return False
     first = {a['family'], *a.get('components', ())}
     second = {b['family'], *b.get('components', ())}
-    return (first & known) != (second & known)
+    if {a['family'],b['family']} == {'paired','scatter'}:
+        # Jitter, a slight rotation or a missing endpoint can break exact
+        # alignment while the apparent scatter still carries the same links.
+        cloud = a if a['family'] == 'scatter' else b
+        if cloud.get('sloped_segments', 0) >= 4:
+            return False
+    if (first & known) != (second & known):
+        return True
+    left, right = a.get('facets'), b.get('facets')
+    return bool(first == second == {'scatter'} and left and right and
+                left['frames'] != right['frames'] and left['points'] == right['points'] and
+                any(x == y for x,y in zip(left['grids'],right['grids'])))

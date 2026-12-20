@@ -23,7 +23,7 @@
   <a href="SKILL.md"><img src="docs/badges/guide-en.svg" height="24" alt="Skill guide"></a>
 </p>
 
-**Colour**　Select freely across [44 inks in eight palettes](references/palettes.png) and keep group colours consistent across panels.<br>
+**Colour**　Start with one of [eight palettes with 44 inks](references/palettes.png), supplement it when needed and keep group colours consistent across panels.<br>
 **Layers**　Add confidence bands and marginal densities to plots. Edit illustrations layer by layer.<br>
 **Layout**　Place panels in millimetres and align heatmaps, ridgelines and forest plots row by row.
 
@@ -124,7 +124,7 @@ For one plate, replace `all` with `quant`, `microscopy`, `tissue` or `dense`. Ch
 | `code/` · `data/` | Run-specific scripts, inputs and derived tables |
 | `lab-notebook/` | Millimetre coordinates, file hashes and previews |
 
-Run `python scripts/palettes.py --list` and select original inks across cards for this question and reference. Compare two colour treatments at the same size. Use `--targets` to match reference anchors, a [named colour key](references/style-check.md#按名称复用项目配色) via `--color-map states.json` to preserve groups, or `--palette` with a quoted, comma-separated HEX sequence. Record the reference, rationale and source inks in the [design](references/series-review.md) under `color`. Unassigned legacy renders are proofs only. Check contrast and similar fills in the [proof reports](references/finishing.md).
+Run `python scripts/palettes.py --list` and inspect the reference. Start with one suitable palette and supplement individual roles when needed. Pass a local image to `--reference` during single-figure review for a side-by-side proof. Compare two colour treatments at the same size. Use `--targets` to match reference anchors, a [named colour key](references/style-check.md#按名称复用项目配色) via `--color-map states.json` to preserve groups, or `--palette` with a quoted, comma-separated HEX sequence. Record the reference, rationale and source inks in the [design](references/series-review.md) under `color`. Unassigned legacy renders are proofs only. Check contrast and similar fills in the [proof reports](references/finishing.md).
 
 New plots start at 8 pt for values, 8.5 pt for ticks and legends, and 9 pt for axis labels at final size. Check the embedded font and physical sizes in the layout report. With an existing R installation, run `python scripts/r_plots.py --probe` for [optional R renderers](references/r-plots.md) using ComplexHeatmap, ggridges, ggbeeswarm and ggalluvial.
 

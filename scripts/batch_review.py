@@ -140,7 +140,7 @@ def inspect_svg(path, checks=()):
 
 def repeats(records):
     flags = []
-    for key in ('palette', 'family', 'interval_sets'):
+    for key in ('family', 'interval_sets'):
         groups = defaultdict(list)
         for item in records:
             value = item.get(key)
@@ -184,11 +184,37 @@ def sheets(entries, out):
     return generated
 
 
-def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None,
+def reference_proof(reference, plate, out):
+    """Create a separate local proof. Never place reference pixels in the deliverable."""
+    path = Path(reference)
+    if path.suffix.lower() not in ('.png', '.jpg', '.jpeg', '.pdf') or not path.is_file():
+        raise ValueError('Choose a local PNG, JPEG or single-page PDF as the reference')
+    if path.resolve() == plate.resolve() or not plate.is_file():
+        raise ValueError('Provide a separate reference and a completed PDF')
+    contents = path.read_bytes()
+    with pdf.open(stream=contents, filetype=path.suffix[1:]) as src, pdf.open(plate) as art, pdf.open() as doc:
+        if len(src) != 1 or len(art) != 1:
+            raise ValueError('Use a single reference page and one figure')
+        page = doc.new_page(width=1200, height=700)
+        for x, title, item in ((16, 'Reference', src), (610, 'Figure', art)):
+            page.insert_text((x, 23), title, fontname='hebo', fontsize=13)
+            rect = pdf.Rect(x, 36, x+574, 684)
+            if item.is_pdf:
+                page.show_pdf_page(rect,item,0)
+            else:
+                page.insert_image(rect,stream=contents,keep_proportion=True)
+        name = 'reference-proof.png'
+        page.get_pixmap(matrix=pdf.Matrix(1.6,1.6)).save(out/name)
+    return dict(file=path.name, sha256=sha256(contents).hexdigest(), sheet=name)
+
+
+def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None, reference=None,
            design=None, journal=None, alternative=None, reason=None, keep=None, select='primary',
            standalone=False):
     source, out = Path(source), Path(out)
     single = source.is_file() and source.suffix.lower() == '.svg'
+    if reference is not None and not single:
+        raise ValueError('Use --reference with one completed SVG/PDF pair')
     if design is not None and (not single or standalone):
         raise ValueError('Use --design for one final SVG at a time, without --standalone')
     if design is None and (journal or alternative or reason or keep or select != 'primary'):
@@ -252,6 +278,8 @@ def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None,
                   print_ok=all(r['print']['ok'] for r in records), visual_review='pending',
                   checked_rules=sum(len(r['checks']) for r in records), figures=records,
                   prompts=repeats(records), sheets=sheets(entries, out))
+    if reference is not None:
+        report['reference'] = reference_proof(reference,entries[0][1],out)
     def save():
         with (out/'review.json').open('x', encoding='utf8') as f:
             json.dump(report, f, ensure_ascii=False, indent=2)
@@ -291,6 +319,7 @@ if __name__ == '__main__':
     cli.add_argument('--prior', type=Path, help='Directory containing previous final pairs for --plan')
     cli.add_argument('--series', type=Path, help='Project journal (default lab-notebook/figure-series.json)')
     cli.add_argument('--design', type=Path, help='Saved plan.json for a single finished SVG')
+    cli.add_argument('--reference', type=Path, help='Place a local reference next to one rendered figure for review')
     cli.add_argument('--alternative', type=Path, help='Other rendered SVG/PDF pair for comparison')
     cli.add_argument('--select', choices=['primary','alternative'], default='primary',
                      help='Which planned design the positional final SVG represents')
@@ -305,12 +334,16 @@ if __name__ == '__main__':
     args = cli.parse_args()
     try:
         if args.plan:
-            if any((args.source, args.design, args.alternative, args.reason, args.keep, args.standalone,
+            if any((args.source, args.design, args.reference, args.alternative, args.reason, args.keep, args.standalone,
                     args.select != 'primary')):
                 cli.error('Use --plan separately, before drawing')
             decision = series.prepare(args.plan, args.out, args.series, args.prior)
             print('Journal:', (args.series or series.DEFAULT).resolve())
             print('Manuscript colours:', decision['color_history'])
+            if decision['source_cards']:
+                print('Selected source cards:', decision['source_cards'])
+                if len(decision['source_cards']) > 1:
+                    print('Review a single-card candidate first. Keep cross-card inks when justified by the reference, readability or prior roles.')
             for issue in decision['color_issues']:
                 print('Resolve before drawing:', issue)
             print('Recent:', [(r['id'],r['families']) for r in decision['recent']])
@@ -324,11 +357,13 @@ if __name__ == '__main__':
         result = review(args.source, args.out, print_width_mm=args.print_width_mm,
                         min_pt=args.min_pt, fonts=args.fonts, journal=args.series,
                         design=args.design, alternative=args.alternative, reason=args.reason,
-                        keep=args.keep, select=args.select, standalone=args.standalone)
+                        keep=args.keep, select=args.select, standalone=args.standalone, reference=args.reference)
     except (ValueError, KeyError, OSError, ET.ParseError, pdf.FileDataError) as exc:
         cli.error(str(exc))
     print(len(result['figures']), 'figures,', result['checked_rules'], 'content rules,',
           len(result['prompts']), 'within-batch repetition signals. Inspect the sheets manually.')
+    if 'reference' in result:
+        print('Inspect both at reading size:', args.out/result['reference']['sheet'])
     for plate in result['figures']:
         for error in plate['errors']:
             print(plate['id'], 'content:', error)
@@ -346,6 +381,9 @@ if __name__ == '__main__':
     decision = result.get('series', {})
     if decision:
         print('Series:', decision['status'], 'signals:', decision.get('signals', []))
+        manual = decision.get('color_review',{}).get('manual_names')
+        if manual:
+            print('Verify group-to-ink mapping manually (no matching export name):', manual)
         if decision.get('source_check') == 'manual':
             print('Verify both sources, units and statistical definitions manually.')
         if decision.get('skipped'):

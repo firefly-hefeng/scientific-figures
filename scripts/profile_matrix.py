@@ -177,9 +177,10 @@ def tree(p, key, links, order, tips, axis, depth, rows=True):
 
 
 def scale(p, matrix, unit, x, y, cell=9):
-    p.label('unit', x-2, y+1.5, unit, 'right', True, S.LABEL)
+    if unit is not None:
+        p.label('unit', x-2, y+1.5, unit, 'right', True, S.LABEL)
     for i, c in enumerate(p.inks):
-        p.box(f'bin{i}', x+i*cell, y, cell, 3.1, c, lw=.38)
+        p.box(f'bin{i}', x+i*cell, y, cell, 3.1, c, BLACK if unit is not None else 'none', lw=.38)
     for j in range(-3, 4):
         s = f'{j*matrix.step:f}'.replace('-', '−')
         if font_width(s, S.READOUT, False) > cell-.4:
@@ -198,7 +199,7 @@ def key(p, x, y, zero_dot=False):
 
 
 def tiles(p, matrix, spec, x, dy, cell, names, mark_min, main=False, pitch=PITCH):
-    align = 'left' if not mark_min and not p.spec.get('legacy_cluster') else 'right'
+    align = 'right' if spec['view'] == 'heat' or p.spec.get('legacy_cluster') else 'left'
     for j, c in enumerate(spec['cols']):
         p.label(f'site{c}', x+(j+.5)*cell, dy[0]-5.6, matrix.sites[c], 'center', True, S.LABEL)
     p.label('item', names, dy[0]-5.6, matrix.field, align, True, S.LABEL)
@@ -214,6 +215,9 @@ def tiles(p, matrix, spec, x, dy, cell, names, mark_min, main=False, pitch=PITCH
             inset = .19 if not main or inside or not value else .055
             edge = BLACK if inside or not value else ('none' if main else WHITE)
             vertical = inset if main else .18
+            if spec.get('annotations') == 'none':
+                inset = vertical = .1
+                edge = 'none'
             fill = level(value, matrix.step, p.inks)
             reverse = foreground(fill) == WHITE
             p.box('tile-'+name, cx-cell/2+inset, y-pitch/2+vertical, cell-2*inset, pitch-2*vertical,
@@ -231,7 +235,36 @@ def tiles(p, matrix, spec, x, dy, cell, names, mark_min, main=False, pitch=PITCH
                        WHITE if reverse else tint(p.spec, BLACK, 80))
 
 
+def readout_heat(matrix, spec, unit, rules):
+    """Keep the measured matrix in input order, without ranking or sign summaries."""
+    x = 4 + max(font_width(s, S.LABEL, True) for s in matrix.labels + [matrix.field])
+    readings = [matrix.fmt(v) for row in matrix.values for v in row if v is not None]
+    cell = max(14, max(font_width(s, S.LABEL, True) for s in matrix.sites) + 2,
+               max(font_width(s, S.READOUT, False) for s in readings) + 2)
+    boundary = max(font_width(f'{i*matrix.step:f}'.replace('-', '−'), S.READOUT, False)
+                   for i in range(-3, 4))
+    n = len(matrix.sites)
+    # Six equal bins plus a half-label and a paper margin at either end.
+    width = max(89, x + n*cell + 2, 7*(boundary+1) + 4)
+    spec['width_mm'] = width
+    pitch = 6.4
+    ys = [9.5+i*pitch for i in spec['rows']]
+    legend = ys[-1] + 7
+    h = legend + 12
+    p = Canvas(0, rules, (0, 0, width, h))
+    tiles(p, matrix, spec, x, ys, (width-x-2)/n, x-2, False, pitch=pitch)
+    margin = 2 + boundary/2
+    p.label('unit', margin, legend, unit, bold=True, size=S.LABEL)
+    if any(None in row for row in matrix.values):
+        p.cross('missing', width-margin-font_width('Missing', S.READOUT, False)-2, legend)
+        p.label('missing-text', width-margin, legend, 'Missing', 'right')
+    scale(p, matrix, None, margin, legend+2.7, (width-2*margin)/6)
+    return h, [p.panel()]
+
+
 def heat(matrix, spec, unit, rules):
+    if spec.get('annotations') == 'none':
+        return readout_heat(matrix, spec, unit, rules)
     ys = [9.5+i*PITCH for i in spec['rows']]
     h = ys[-1]+19
     p = Canvas(0, rules, (0, 0, WIDTH, h))
@@ -497,13 +530,17 @@ def atlas(matrix, spec, unit, rules):
 
 
 def render(source, name, view='heat', unit='Value', step=None, edition='main', strict_colors=False,
-           focus=None, palette=None, color_map=None):
+           focus=None, palette=None, color_map=None, annotations=None):
+    if annotations is not None and (view != 'heat' or annotations != 'none'):
+        raise ValueError('Use --annotations none only with --view heat')
     if edition not in (None, 'main', 'detail'):
         raise ValueError('Choose main or detail')
     if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,39}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Use a short filename stem')
     matrix = read_matrix(source, unit, step)
     spec = plan(matrix, view)
+    if annotations:
+        spec['annotations'] = annotations
     if focus is not None:
         if view != 'atlas' or focus not in matrix.labels:
             raise ValueError('Use --focus with a measured row identifier in atlas')
@@ -519,6 +556,7 @@ def render(source, name, view='heat', unit='Value', step=None, edition='main', s
     if mapping:
         rules['color_key'] = mapping
     h, panels = {'heat':heat, 'bars':bars, 'cluster':clustered, 'atlas':atlas}[view](matrix, spec, unit, rules)
+    width = spec.get('width_mm', WIDTH)
     book = Path('lab-notebook')
     book.mkdir(exist_ok=True)
     record = dict(**spec, source_sha256=S.sha(source), script_sha256=S.sha(__file__),
@@ -528,9 +566,9 @@ def render(source, name, view='heat', unit='Value', step=None, edition='main', s
     if mapping:
         record['color_key'] = mapping
     (book/f'{name}-matrix.json').write_text(json.dumps(record, indent=2, default=str), 'utf8')
-    report = S.assemble_checked(name, WIDTH, h, panels, rules=rules)
+    report = S.assemble_checked(name, width, h, panels, rules=rules)
     root = Path('figures')/name
-    layout = layout_guard.check(root.with_suffix('.pdf'), root.with_suffix('.svg'), WIDTH)
+    layout = layout_guard.check(root.with_suffix('.pdf'), root.with_suffix('.svg'), width)
     (book/f'{name}-layout.json').write_text(json.dumps(layout, indent=2, ensure_ascii=False), 'utf8')
     if not layout['ok'] or layout['review']:
         raise ValueError(f"Inspect layout before delivery: {layout['errors'] + layout['review']}")
@@ -541,6 +579,8 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('csv', type=Path)
     cli.add_argument('--view', choices=['heat', 'bars', 'cluster', 'atlas'], default='heat')
+    cli.add_argument('--annotations', choices=['none'],
+                     help='Heat only: show every measurement without minima or a positive-count column')
     cli.add_argument('--unit', default='Value')
     cli.add_argument('--step', help='Positive bin width, also sets symmetric range to ±3 steps')
     cli.add_argument('--name', default='Profile')

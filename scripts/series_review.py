@@ -44,12 +44,17 @@ def _text(value):
 
 def validate_color(choice):
     required = {'reference', 'reason', 'colors'}
-    if (not isinstance(choice, dict) or not required <= choice.keys() <= required | {'change'}
-            or not all(_text(choice[k]) for k in choice.keys()-{'colors'})):
+    if (not isinstance(choice, dict) or not required <= choice.keys() <= required | {'change', 'export_names'}
+            or not all(_text(choice[k]) for k in choice.keys()-{'colors','export_names'})):
         raise ValueError('color needs reference, reason, colors and optionally a reason for change')
     colors = choice['colors']
     if not isinstance(colors, dict) or not colors:
         raise ValueError('Supply source inks keyed by scientific role')
+    aliases = choice.get('export_names', {})
+    if (not isinstance(aliases, dict) or not aliases.keys() <= colors.keys()
+            or any(not _text(k) or not k.isprintable() or k != k.strip() for k in aliases.values())
+            or len({aliases.get(k,k) for k in colors}) != len(colors)):
+        raise ValueError('Use distinct export_names, keyed by planned scientific roles')
     for name, ink in colors.items():
         if (not _text(name) or name != name.strip() or not name.isprintable() or
                 not isinstance(ink, str) or ink.upper() not in SOURCES):
@@ -67,6 +72,19 @@ def color_history(records):
     return known
 
 
+def color_review(design, *, exported=None):
+    """Source cards are context. Repeating a card is never a diversity warning."""
+    choice = design.get('color') or {}
+    colors = choice.get('colors', {})
+    aliases = choice.get('export_names', {})
+    cards = {}
+    for label, ink in colors.items():
+        cards.setdefault(SOURCES[ink.upper()], []).append(label)
+    matched = [name for name in colors if exported and aliases.get(name,name) in exported]
+    manual = [name for name in colors if name not in matched]
+    return dict(source_cards=cards, matched_names=matched, manual_names=manual)
+
+
 def check_color(records, design, actual=None, *, exported=None):
     previous = color_history(records)
     choice = design.get('color')
@@ -78,8 +96,9 @@ def check_color(records, design, actual=None, *, exported=None):
     planned = {label: ink.upper() for label,ink in choice['colors'].items()}
     errors = []
     for label, ink in planned.items():
-        if exported and label in exported and exported[label] != ink:
-            errors.append(f'Exported colour for {label} disagrees with design: {exported[label]} vs {ink}')
+        local = choice.get('export_names', {}).get(label,label)
+        if exported and local in exported and exported[local] != ink:
+            errors.append(f'Exported colour for {label} disagrees with design: {exported[local]} vs {ink}')
         if label in previous and previous[label] != ink and not choice.get('change'):
             errors.append(f'Colour changed for {label}: {previous[label]} -> {ink}. Reuse it or explain color.change')
     if actual is not None:
@@ -249,6 +268,7 @@ def prepare(source, out, series=None, prior_dir=None):
                       recent=history, suggestions=TASKS[design['task']], signals=assess(design, history))
         result['color_history'] = color_history(book['records'])
         result['color_issues'] = check_color(book['records'], design)
+        result['source_cards'] = color_review(design)['source_cards']
         result['signature'] = _digest(result)
         out.mkdir(exist_ok=True, parents=True)
         with (out/'plan.json').open('x', encoding='utf8') as f:
@@ -397,6 +417,7 @@ def decide(book, plan, record, alternative, *, reason=None, keep=None, select='p
         errors.append('Supply --reason describing the actual comparison or reason for reuse')
     result = dict(status='blocked' if errors else 'ready', id=uid, recent=previous, signals=signals,
                   same_palette=same, design=design, keep=keep, reason=reason,
+                  color_review=color_review(design,exported=record.get('provenance', {}).get('colors')),
                   skipped=plan['skipped'], errors=errors)
     if alternative:
         result['alternative'] = alternative

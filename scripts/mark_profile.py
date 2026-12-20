@@ -176,6 +176,27 @@ def _columns(rectangles):
     return columns
 
 
+def _stacks(solids):
+    """Repeated full-length bars with moving seams, independent of the chosen inks."""
+    edges = _bands(x for r in solids for x in (r.x0, r.x1))
+    levels = _bands(y for r in solids for y in (r.y0, r.y1))
+    heights = _bands(r.h for r in solids)
+    rows, groups = defaultdict(list), defaultdict(list)
+    for r in solids:
+        rows[levels[r.y0], levels[r.y1]].append(r)
+    for row in rows.values():
+        row.sort(key=lambda r: r.x0)
+        if len(row) < 2 or any(abs(a.x1-b.x0) > .08 for a,b in zip(row, row[1:])):
+            continue
+        groups[edges[row[0].x0], edges[row[-1].x1], heights[row[0].h]].append(row)
+    segments = set()
+    for group in groups.values():
+        # Aligned tile grids and repeated colour keys have fixed internal divisions.
+        if len(group) >= 3 and len({tuple(edges[r.x1] for r in row[:-1]) for row in group}) > 1:
+            segments.update(r for row in group for r in row)
+    return segments
+
+
 def _boxes(rectangles, strokes):
     # A median spans the box interior, unlike a whisker on a bar.
     spans = defaultdict(list)
@@ -249,7 +270,9 @@ def profile(pdf_path):
     rest = rects - cells
     boxes = _boxes(rest, h) | {r.flip() for r in _boxes([r.flip() for r in rest], [s.flip() for s in v])}
     solids = filled - cells - boxes
-    bars = _columns(solids) | {r.flip() for r in _columns([r.flip() for r in solids])}
+    flipped = [r.flip() for r in solids]
+    stacks = _stacks(solids) | {r.flip() for r in _stacks(flipped)}
+    bars = stacks | _columns(solids) | {r.flip() for r in _columns(flipped)}
     marks.update(r for r in rest-bars-boxes if .72 < r.w/r.h < 1.4 and max(r.w,r.h) < short*.105)
     intervals, centers = _intervals(h, v, marks, bars, boxes, density, short)
     cloud = marks - centers
@@ -259,7 +282,8 @@ def profile(pdf_path):
         ('flow', ribbons, len(ribbons)>=2),
         ('matrix', cells, len(cells)>=4),
         ('distribution', boxes | density, len(boxes)>=2 or bool(density)),
-        ('bar', bars, len(bars)>=2),
+        ('stack', stacks, bool(stacks)),
+        ('bar', bars-stacks, len(bars-stacks)>=2),
         ('interval', intervals, len(intervals)>=2),
         ('line', lines, bool(lines)),
         ('scatter', cloud, len(cloud)>=5),
@@ -276,7 +300,7 @@ def profile(pdf_path):
 
 def different(a,b):
     """Positive evidence of another mark family or a separate new data panel."""
-    known = {'interval', 'bar', 'matrix', 'scatter', 'line', 'distribution', 'flow'}
+    known = {'interval', 'bar', 'stack', 'matrix', 'scatter', 'line', 'distribution', 'flow'}
     if not {a.get('family'),b.get('family')} <= known:
         return False
     first = {a['family'], *a.get('components', ())}

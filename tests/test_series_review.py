@@ -79,6 +79,22 @@ class SeriesTests(unittest.TestCase):
         folder = self.cli(svg,'--design',design,*args,code=code)
         return self.load(folder/'review.json')
 
+    def test_soft_card_advice_and_named_export_coverage(self):
+        choice = dict(reference='Local diverging scale', reason='Retain the measured endpoints',
+                      colors={'Offset low':'#3E608D','Offset high':'#EAA558'},
+                      export_names={'Offset low':'negative','Offset high':'positive'})
+        plan = self.load(self.plan('Mixed',color=choice))
+        self.assertEqual(len(plan['source_cards']),2)
+        self.assertFalse(plan['color_issues'])
+        design = plan['design']
+        self.assertEqual(series.color_review(design)['manual_names'],list(choice['colors']))
+        table = {'negative':'#3E608D', 'positive':'#EAA558', 'Unused':'#719AAC'}
+        self.assertFalse(series.check_color([],design,exported=table))
+        self.assertFalse(series.color_review(design,exported=table)['manual_names'])
+        self.assertEqual(len(series.check_color([],design,exported=dict(table,negative='#EAA558'))),1)
+        with self.assertRaises(ValueError):
+            series.validate_color(dict(choice,export_names={'Offset low':'Offset high'}))
+
     def test_color_survives_process_change_and_checks_the_live_journal(self):
         def choice(ink):
             return dict(reference='Muted marker on paper',reason='Retain the same cohort ink',colors={'A':ink})

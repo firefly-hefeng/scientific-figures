@@ -1,17 +1,17 @@
 ---
 name: scientific-figures
-description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for R/ggplot2, ComplexHeatmap, UpSet, ggridges, ggbeeswarm, ggalluvial, bar charts, compositions, distributions, statistical plots, set intersections, waterfall charts, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 适用于科研选图、柱状图、堆叠柱、流图、雨云图、矩阵图、韦恩图、UpSet、瀑布图、科学配色、机制示意、组图拼版和投稿前审校。
+description: Create, refine and review reproducible scientific figures from data, microscopy or study designs. Use for R/ggplot2, ComplexHeatmap, UpSet, ggridges, ggbeeswarm, ggalluvial, bar charts, compositions, distributions, statistical plots, set intersections, waterfall charts, omics heatmaps, spatial and pathology images, networks, biological illustrations, model diagrams and editable multi-panel layouts. 用户给出数据、表格或实验任务并要求做一张图、画论文结果图或展示科研结果时主动使用。适用于科研选图、柱状图、堆叠柱、流图、雨云图、矩阵图、韦恩图、UpSet、瀑布图、科学配色、机制示意、组图拼版和投稿前审校。
 ---
 
 # 科研绘图与主图拼版
 
-## 每次绘制都由 Agent 定色
+## 每次新图先看实图，再决定构图和用色
 
-新作或改稿先看本题数据、用户参考图和稿件中已经登记的语义。运行 `python -B scripts/palettes.py --list` 查看全部 44 个原色。八套色板只标明原色来源。允许自由跨卡，也可只取一色。除非用户明确锁色，所有图型都从全库出发。不要根据图型、旧示例、上一轮使用频率或排列顺序预先指定色卡，也不要为多样化而随机轮换。用户无需自己报色号。
-
-1. 观察同类参考图的主次、冷暖、明度、面积和相邻色，明确哪些分组同等重要、哪些对象需要追踪。把参考特征转化成此次的颜色决定。没有同类参考时说明实际依据。试两种有区别的用色方向，固定数据、布局和尺寸，用成图决定。已有锁色只比较仍可调整的部分。
-2. 新彩色图在下方 `design.json` 加 `color` 对象，包含 `reference`（实际查看了什么）、`reason`（为何这样搭配）、`colors`（本图语义名到原色 HEX 的对象）。已有同名沿用原色。含义不同用清楚的限定名。若用户改色或复核发现辨识问题，写 `color.change` 说明，并复核同稿其他面板。查计划输出的 `color_history` 和 `color_issues`，有冲突先修订计划。
-3. 按[配色与核查](references/style-check.md#按名称复用项目配色)保存只含 `{"colors":{...}}` 的名称表并传 `--color-map`，或用带引号的 `--palette` 逐个明确原色 HEX，逗号分隔。可用 `--targets` 辅助从参考取近色。脚本省略选色时给旧调用的技术试样不能直接作为设计决定。手写、R 和组装图也要明确选色、核对原色与浅色来源。
+1. 先核对表、单位和本稿历史。即使请求只有数据和一句“做一张图”，也先找可用的图像参考。优先查看项目中提供的同类样图。缺少本地参考时使用随附案例。先看缩略图，再实际打开最相关的原图，选一个局部。计划中记录文件名、具体面板、值得借鉴的一处视觉关系以及本题不宜借用的元素。CSV、README、文件名或色板清单本身不能充当视觉参考。确实无合适图或没有权限时写清限制，不能声称看过。
+2. 运行 `python -B scripts/palettes.py --list` 看八套色板的 44 个原色。**先选一张与参考和科学角色协调的色板，从中取需要的少数颜色。** 单系列可只用一种。换一张同样合理的卡做对照，按实际面积、饱和度、冷暖与主次决定。没有固定首选卡和图型配方。单卡无法保留参考中的关键关系、既有组色、数量或辨识度时，才从其他卡补所缺的角色，说明理由。明确指色和历史同名优先，禁止随机轮换。
+3. 彩色图在 `design.json` 的 `color` 中给出 `reference`（实际图与观察）、`reason`（取舍与跨卡依据）、`colors`（本图语义名到原色 HEX）。不同含义用清楚的限定名。若需统一改色，写 `color.change` 并复核关联图。查看计划的 `color_history`、`source_cards` 和 `color_issues`。按[配色与核查](references/style-check.md#按名称复用项目配色)保存 `{"colors":{...}}`，用 `--color-map` 或带引号的逗号分隔 `--palette` 原色序列。可用 `--targets` 辅助找近色。省略选色的旧调用只供试绘。
+4. 保持数据、布局和尺寸相同，实绘两种用色并目检。锁色只比较允许调整的部分。**灰度近似先定位到图上**。有位置、标签、线型或数值可读时，保留等权类别和等量正负的视觉平衡。不要为近色提示清零牺牲协调性。若区别确实丢失，先增加冗余编码，再考虑换色。相邻符号互相遮住时，比较同尺度分面或局部放大稿，复查最密处。
+5. 对有权本地对照的参照，单图验收加 `--reference "参照图路径"`，打开输出的 `reference-proof.png` 逐项比较并复看原宽成图，记录一处具体取舍。对照图仅存本地审校目录，禁止放入终稿。手写、R、Python 和组图都要执行。
 
 ## 每一轮只画一张也要先看上轮
 
@@ -42,8 +42,8 @@ description: Create, refine and review reproducible scientific figures from data
 
 ## 先决定每幅图让读者查哪个量
 
-- 先看原表的独立单位、分母、量纲、零点和对应关系，再决定图型。用户明确要柱状图且量有合理零点时，直接画柱。总量用单柱，处理与条件交叉用并列柱，独立重复可叠原始点和定义明确的误差，有正负变化用发散横柱。参见[柱图](references/bars.md)。没有误差资料不补误差。
-- 组成和对象去向分别看[堆叠柱与转移](references/composition.md)，个体与分布看[雨云、山脊与直方图](references/distribution.md)，同一指标跨来源看[同尺度柱列、热图与聚类](references/profile-matrix.md)。区间本身是问题时保留估计和区间，配对数据保留个体对应。只有汇总数时不造路径、原始点或检验。
+- 先看原表的独立单位、分母、量纲、零点和对应关系，再决定图型。用户明确要柱状图且量有合理零点时，直接画柱。总量用单柱，处理与条件交叉用并列柱，独立重复可叠原始点和定义明确的误差，有正负变化用发散横柱。参见[柱图](references/bars.md)。没有误差资料不补误差。要核对单条读数时，优先将原始点与统计量放在同一坐标上，把编号和精确值另附可查表格。若用户明确要求逐个从图中查值，再对齐独立数值列。少组先试单栏，检查点径与误差帽，不因双栏留出大片组间空白。
+- 组成和对象去向分别看[堆叠柱与转移](references/composition.md)，个体与分布看[雨云、山脊与直方图](references/distribution.md)，同一指标跨来源看[同尺度柱列、热图与聚类](references/profile-matrix.md)。区间本身是问题时保留估计和区间，配对数据保留个体对应。精确交集要读明每种组合与人数时，可把成员矩阵与计数条逐行对齐，保留全未命中的一行。不要靠颜色单独区分命中。只有汇总数时不造路径、原始点或检验。查矩阵每格的值、正负和缺测优先 `profile_matrix.py --view heat --annotations none`。只有行最低值与正向占比确属读者任务时才加相应标记和侧栏。
 - 批量任务先列各图的主读数和最小复核单位，按[整组审校](references/series-review.md)排样。相同任务需要可比性时保持同尺度同编码。问题变了就重新选图，不沿用前图的点线、端帽和色卡作为项目默认。重要主图在数据支持时试两种不同的布局，实际渲染后按可读性取舍。
 
 ## 从参考图设计主图
@@ -92,7 +92,7 @@ description: Create, refine and review reproducible scientific figures from data
 
 ## 建立证据与版面
 - 明确主问题、证据级别、读图顺序、独立观测单位与最终栏宽。针对具体投稿核对期刊现行要求。未指定时先试 89 或 180 mm，按上述 8–10.5 pt 层级排字，线宽 0.5–0.8 pt。中文说明或正式图册优先黑色 LaTeX 排版。
-- 查阅用户给的参考图，优先查看项目中提供的同类样图。缺少本地参考时使用随附案例。白底黑字，紧凑留白，统一无衬线字体。按实际参考选择原色，记录一处影响选色的具体视觉关系。只对有依据的有序量使用明度分档，类别、正负、缺测分别编码。
+- 按首节查看实际参考图。白底黑字，紧凑留白，统一无衬线字体。按实际参考选择原色，记录一处影响选色的具体视觉关系。只对有依据的有序量使用明度分档，类别、正负、缺测分别编码。
 - 在项目 lab-notebook 下独立记录输入版本和哈希、许可、分析脚本、软件版本、随机种子、剔除与缺失、统计选择、每轮渲染问题及修改。敏感数据保留在授权位置并用受控索引引用。没有数据时仅在可用样例的任务中使用明示的模拟数据，禁止把截图反推当原始数据。
 
 ## 按证据类型作图

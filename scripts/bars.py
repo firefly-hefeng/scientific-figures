@@ -394,6 +394,9 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         depth = 43 if width == 89 else (60 if raw else 53)
         if main:
             depth = (43 if raw else 39) if width == 89 else (76 if raw and not estimates else 58 if raw else 43)
+        if main and raw and not estimates and width == 89 and k == 1 and radius <= .8:
+            # Give dense observations a little more height before shrinking the dots again.
+            depth = 51
         if estimates:
             widest = max(estimate_label(r, error, estimate_digits) for r in data)
             high = max(r['estimate_limit'] for r in data)
@@ -429,6 +432,8 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             limit = max(limit, room)
         thickness = (min(3.35, pitch/(k+.45)*.80) if horizontal else
                      min(limit, pitch/(k+.5+.095*(k-1))))
+    if main and raw and width == 89 and k == 1 and categories >= 4 and not estimates:
+        thickness = min(15., pitch*.75)
     if thickness < 2.3:
         raise ValueError('Bars would be too narrow. Use a wider plot or split the categories.')
     if main:

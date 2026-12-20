@@ -289,6 +289,24 @@ class BarTests(unittest.TestCase):
         self.assertEqual(art.rules['appearance']['item0_item1_lab-0']['font-size'], 8.5)
         self.assertGreaterEqual(art.rules['appearance']['item0_item1_unit']['font-size'], 9)
 
+    def test_dense_single_series_gives_points_space_without_moving_values(self):
+        values = [31.5, 30.8, 35.2, 32.1, 32.1, 34.7, 28.7, 29.2, 32.9, 31.5]
+        body = ['category,replicate,value']
+        for i in range(4):
+            body.extend(f'M{i},r{i}-{j},{v+i*2}' for j,v in enumerate(values))
+        source = self.sample('\n'.join(body))
+        bars.render(source,'Dense','Strength (MPa)',error='sd',palette='#EAB883',width=89)
+        rows = self.audit('Dense')['rows']
+        pitch = rows[1]['center_mm']-rows[0]['center_mm']
+        self.assertAlmostEqual(rows[0]['width_mm']/pitch,.75)
+        for r in rows:
+            self.assertGreaterEqual(r['point_radius_mm'],.62)
+            for j,p in enumerate(r['points']):
+                self.assertAlmostEqual(p['y_mm'], r['zero_mm']+(r['end_mm']-r['zero_mm'])*p['value']/r['value'])
+                for q in r['points'][:j]:
+                    self.assertGreaterEqual(math.dist((p['x_mm'],p['y_mm']),(q['x_mm'],q['y_mm'])),
+                                            2*r['point_radius_mm']+.599)
+
     def test_single_column_sparse_positions_and_group_separation(self):
         bars.S.defaults()
 

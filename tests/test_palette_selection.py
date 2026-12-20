@@ -2,6 +2,7 @@
 import json
 from importlib.util import find_spec
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -76,6 +77,64 @@ class PaletteSelection(unittest.TestCase):
         rules['strict_colors']=True
         with self.assertRaises(ValueError):
             check(tint)
+
+    def test_unassigned_draft_prefers_one_card_and_can_expand(self):
+        for role, n in [('category',6), ('ordered',5), ('flow',3), ('lines',3),
+                        ('signed',2), ('highlight',2)]:
+            with self.subTest(role=role):
+                key, inks = p.resolve(None,n,role=role)
+                self.assertEqual(p.pool(key),inks)
+                self.assertEqual(len({p.SOURCES[h] for h in inks}),1)
+                if role=='lines':
+                    self.assertTrue(all(1.05/(p.luminance(h)+.05)>=4.5 for h in inks))
+        for role, n in [('category',7), ('lines',5)]:
+            key,inks = p.resolve(None,n,role=role)
+            self.assertGreater(len({p.SOURCES[h] for h in inks}),1)
+            self.assertEqual(len(set(inks)),n)
+            if role=='lines':
+                self.assertTrue(all(1.05/(p.luminance(h)+.05)>=3 for h in inks))
+        free = p.resolve(None,4,allow_mix=True)[1]
+        self.assertEqual(len(set(free)),4)
+        self.assertGreater(len({p.SOURCES[h] for h in free}),1)
+
+    def test_reference_card_preference_is_soft_and_preserves_exact_anchors(self):
+        def match(anchors, card=None, **opts):
+            key=p.propose(card,['X','Y'],targets=anchors,**opts)
+            return list(key['colors'].values())
+        targets = ['#257D8B','#58B6E2']
+        self.assertEqual(match(targets),['#257D8B','#68BED9'])
+        self.assertEqual(match(targets,allow_mix=True),['#257D8B','#58B6E9'])
+        # Exact anchors, even those from different cards, are never nudged.
+        exact = ['#257D8B','#58B6E9']
+        self.assertEqual(match(exact),exact)
+        self.assertEqual(p.propose(None,['X'],targets=exact[:1])['colors']['X'],exact[0])
+        self.assertEqual(match(['#257D8C','#257D8B'])[1],'#257D8B')
+        self.assertEqual(match(['#257D8B']*2)[0],'#257D8B')
+        self.assertEqual(match(['#3F5094','#E9B883']),self.inks[:2])
+        self.assertLessEqual(set(match(targets,card='Estuary',allow_mix=True)),set(p.pool('Estuary')))
+        many=list(p.SOURCES)[:7]
+        key=p.propose(None,list("ABCDEFG"),targets=many)
+        self.assertEqual(list(key['colors'].values()),many)
+        self.assertEqual(p.resolve(','.join(exact),2,allow_mix=True)[1],exact)
+
+    def test_cli_allows_unrestricted_comparison(self):
+        out=self.key.with_name('mixed.json')
+        subprocess.run([sys.executable,'-B',p.__file__,'--allow-mix','--targets','#257D8B','#58B6E2',
+                        '--labels','X','Y','--out',str(out)],check=True)
+        self.assertEqual(p.named_colors(out,['X','Y'])['colors'],{'X':'#257D8B','Y':'#58B6E9'})
+
+    def test_strict_signed_ramps_prefer_one_card_unless_overridden(self):
+        _,inks,tints=p.signed_scale(None,strict=True)
+        self.assertEqual(len({p.SOURCES[h] for h in inks}),1)
+        self.assertEqual(len(set(inks)),6)
+        self.assertFalse(tints)
+        light=list(map(p.luminance,inks))
+        self.assertTrue(light[0]<light[1]<light[2] and light[3]>light[4]>light[5])
+        _,free,_=p.signed_scale(None,strict=True,allow_mix=True)
+        self.assertGreater(len({p.SOURCES[h] for h in free}),1)
+        self.assertEqual(p.signed_scale(','.join(free),strict=True)[1],free)
+        with self.assertRaises(ValueError):
+            p.signed_scale('Pollen',strict=True,allow_mix=True)
 
     def test_proof_uses_actual_tints_and_cross_strengths(self):
         fills = ['#719AAC','#EAB883']

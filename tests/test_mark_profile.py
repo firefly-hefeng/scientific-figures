@@ -101,6 +101,36 @@ class MarkProfileTests(unittest.TestCase):
             self.assertTrue(different(bars,forest))
             self.assertFalse(different(bars,self.draw(name,color='#4E1945',scale=.8)))
 
+    def test_full_stacks_vs_separate_bar_columns(self):
+        def plot(*, split=False, recolor=False, rows=6, fixed=False, gap=0, vertical=False, scale=1.):
+            with pdf.open() as doc:
+                page = doc.new_page(width=340, height=340)
+                for i in range(rows):
+                    y, left = 30 + 24*i, 20
+                    j = 0 if fixed else i
+                    for k, count in enumerate((12+3*j, 18+j, 31-2*j, 39-2*j)):
+                        if split:
+                            left = 20 + 75*k
+                        right = left + count*(1.5 if split else 3)
+                        rect = (left, y, right-gap, y+16)
+                        if vertical:
+                            rect = (y, left, y+16, right-gap)
+                        ink = (.2, .8-.1*k, .4) if recolor else (.2*k, .4, .7)
+                        page.draw_rect(tuple(v*scale for v in rect), fill=ink)
+                        left = right
+                doc.save(self.file)
+            return profile(self.file)
+
+        stack, columns = plot(), plot(split=True)
+        self.assertEqual(stack['family'], 'stack')
+        self.assertEqual(columns['family'], 'bar')
+        self.assertEqual(stack['bars'], columns['bars'])
+        self.assertTrue(different(stack, columns))
+        self.assertFalse(different(stack, plot(recolor=True)))
+        self.assertEqual(plot(vertical=True, scale=.7)['family'], 'stack')
+        for variant in (plot(rows=2), plot(fixed=True), plot(gap=.4)):
+            self.assertNotIn('stack', variant['components'])
+
     def test_distinct_marks_and_unknown(self):
         matrix = self.draw('matrix')
         self.assertEqual(matrix['family'],'matrix')

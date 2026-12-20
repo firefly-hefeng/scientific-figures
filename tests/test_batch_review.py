@@ -107,6 +107,24 @@ class BatchReviewTests(unittest.TestCase):
         path = self.svg(mark)
         self.assertFalse(batch.inspect_svg(path, [dict(match='absent-*', count=0)])['errors'])
 
+    def test_reference_sheet_is_local_and_does_not_replace_visual_review(self):
+        art = self.svg('<text x="30" y="40">A</text>')
+        with pdf.open() as doc:
+            page = doc.new_page(width=280, height=140)
+            page.insert_text((25,30),'A')
+            doc.save(art.with_suffix('.pdf'))
+            image = self.root/'sample.png'
+            page.get_pixmap().save(image)
+        before = art.read_bytes(), art.with_suffix('.pdf').read_bytes()
+        result = batch.review(art, self.out, reference=image, standalone=True)
+        self.assertEqual(result['reference']['file'], image.name)
+        self.assertTrue((self.out/result['reference']['sheet']).is_file())
+        self.assertEqual(result['visual_review'], 'pending')
+        self.assertEqual(before,(art.read_bytes(),art.with_suffix('.pdf').read_bytes()))
+        self.assertFalse(batch.repeats([dict(id=str(i),palette='Example') for i in range(3)]))
+        with self.assertRaises(ValueError):
+            batch.review(art,self.root/'bad',reference=art.with_suffix('.pdf'),standalone=True)
+
     def test_repeated_style_prompts_human_review(self):
         rows = []
         ink = '#3e608d'
@@ -125,7 +143,7 @@ class BatchReviewTests(unittest.TestCase):
         self.assertTrue(result['contracts_ok'])
         self.assertEqual(result['visual_review'], 'pending')
         self.assertEqual(result['checked_rules'], 3)
-        self.assertEqual({x['signal'] for x in result['prompts']}, {'palette', 'family', 'interval_sets'})
+        self.assertEqual({x['signal'] for x in result['prompts']}, {'family', 'interval_sets'})
         self.assertTrue(all(x['count'] == 3 for x in result['prompts']))
         self.assertTrue((self.out/result['sheets'][0]).read_bytes().startswith(b'\x89PNG'))
         saved = (self.out/'review.json').read_bytes()

@@ -84,6 +84,7 @@ class ProfileTests(unittest.TestCase):
     def test_invalid_edition_or_focus_writes_nothing(self):
         for view, opts in [('atlas', dict(edition='unknown')), ('atlas', dict(focus='A99')),
                            ('cluster', dict(focus='A09')), ('bars', dict(focus='A09')),
+                           ('bars', dict(annotations='none')), ('heat', dict(annotations='bad')),
                            ('heat', dict(focus='A09'))]:
             with self.subTest(view=view, opts=opts), self.assertRaises(ValueError):
                 pm.render(DEMO, 'Invalid', view, **opts)
@@ -180,6 +181,40 @@ class ProfileTests(unittest.TestCase):
             self.assertFalse(rules.get('tints'))
             self.assertEqual(set(report['inks']), {*rules['inks'], pm.BLACK, pm.WHITE})
         return rules
+
+    def test_heat_readings_without_ranking_or_sidebars(self):
+        matrix = pm.read_matrix(DEMO)
+        rules = self.render_demo('heat', annotations='none', palette='#3E608D,#8D2F25')
+        marks = rules['bindings']
+        for key in ('item0_item1_summary', 'item0_item1_read-0', 'item0_item0_lowest',
+                    'item0_item1_min', 'item0_item0_minus-key'):
+            self.assertNotIn(key, marks)
+        for r, row in enumerate(matrix.values):
+            for c, value in enumerate(row):
+                cell = f'r{r}-c{c}'
+                self.assertEqual(rules['appearance']['item0_item0_tile-'+cell]['stroke'], 'none')
+                if value is None:
+                    self.assertIn('item0_item0_missing-'+cell+'-1', marks)
+                    self.assertNotIn('item0_item1_value-'+cell, marks)
+                else:
+                    self.assertEqual(marks['item0_item1_value-'+cell]['text'], matrix.fmt(value))
+        record = json.loads(Path('lab-notebook/heat-main-matrix.json').read_text('utf8'))
+        self.assertEqual(record['annotations'], 'none')
+        self.assertEqual(record['width_mm'], 89)
+        self.assertEqual(record['rows'], list(range(17)))
+        self.assertEqual(record['cols'], list(range(5)))
+
+    def test_four_column_readings_keep_zero_without_a_missing_key(self):
+        self.read('Sample,A,B,C,D\nR,0,9,-15,3\nS,50,64,42,2\nT,60,73,43,65\n')
+        pm.render(self.csv, 'Four', step='45', annotations='none', edition='detail')
+        rules = json.loads(Path('lab-notebook/rules/Four.json').read_text('utf8'))
+        marks = rules['bindings']
+        self.assertEqual(marks['item0_item1_value-r0-c0']['text'], '0')
+        self.assertEqual(marks['item0_item1_value-r0-c2']['text'], '−15')
+        self.assertNotIn('item0_item1_missing-text', marks)
+        self.assertEqual(len([k for k in marks if k.startswith('item0_item1_value-')]), 12)
+        layout = json.loads(Path('lab-notebook/Four-layout.json').read_text('utf8'))
+        self.assertAlmostEqual(layout['size_mm'][0], 89, delta=.01)
 
     def test_main_heat_sign_zero_and_tied_minima(self):
         rules = self.render_demo('heat', strict_colors=True)

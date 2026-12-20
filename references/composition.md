@@ -30,7 +30,7 @@ python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs
 python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode flow --name D09 --unit Channels --edition main
 ```
 
-切换版本或试色前换一个输出目录或 `--name`，避免覆盖已改过的图。`--unit` 是计数对象名称，默认 `Units`。以上命令可先检查数据与几何。正式出图时，根据状态含义和参考图从全部内置原色中选色。用 `--palette` 传带引号、逗号分隔的原色 HEX，按状态首次出现顺序分配，允许跨卡。明确需要限制来源时才传单张卡名。
+切换版本或试色前换一个输出目录或 `--name`，避免覆盖已改过的图。`--unit` 是计数对象名称，默认 `Units`。以上命令可先检查数据与几何。正式出图时，根据状态含义和参考图优先选同卡原色，必要时补色。用 `--palette` 传带引号、逗号分隔的原色 HEX，按状态首次出现顺序分配，允许跨卡。明确需要限制来源时才传单张卡名。
 
 计数主图的堆叠、图例和比例条共用状态原色。比例条共用最浅状态色的 25% 浅色底轨作满量程参照。占比主图的色段和图例用 80% 原色。转移主图用 60% 来源色绘流带，节点保留原色。浅色均按白底混合后登记为不透明填充。加 `--strict-colors` 限于所选原色和黑白，计数图保留比例条并移除底轨。明细图沿用原色。
 

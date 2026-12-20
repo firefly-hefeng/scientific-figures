@@ -376,6 +376,18 @@ def group_colors(labels, palette=None, color_map=None, highlight=None):
     return dict(palette=name, highlight=highlight, colors={k:accent if k==highlight else base for k in labels})
 
 
+def _lab(values):
+    """Convert opaque sRGB HEX values to CIELAB under D65."""
+    import numpy as np
+    rgb = np.array([list(bytes.fromhex(h[1:])) for h in values])/255
+    linear = np.where(rgb<=.04045, rgb/12.92, ((rgb+.055)/1.055)**2.4)
+    xyz = linear @ np.array([[.4124564,.3575761,.1804375],[.2126729,.7151522,.0721750],
+                             [.0193339,.1191920,.9503041]]).T / [.95047,1.,1.08883]
+    d = 6/29
+    x,y,z = np.where(xyz>d**3,np.cbrt(xyz),xyz/(3*d*d)+4/29).T
+    return np.column_stack((116*y-16,500*(x-y),200*(y-z)))
+
+
 def propose(card, labels, cvd=False, flow=False, *, lines=False, targets=None, allow_mix=False):
     """Map reference anchors to distinct available originals or screen an unassigned draft."""
     if lines and flow:
@@ -397,32 +409,27 @@ def propose(card, labels, cvd=False, flow=False, *, lines=False, targets=None, a
         if len(targets)!=n or any(not re.fullmatch('#[0-9a-fA-F]{6}', h) for h in targets):
             raise ValueError('Supply one approximate #RRGGBB reference per label')
         allowed = pool(card) if card is not None else sorted(SOURCES)
+        locked = {}
+        for i, target in enumerate(targets):
+            ink = target.upper()
+            if ink in locked:
+                names = list(labels)
+                raise ValueError(f'Duplicate exact reference {ink} for {names[locked[ink]]!r} and {names[i]!r}. '
+                                 'Use distinct targets or a shared single-ink plot')
+            if ink in SOURCES:
+                locked[ink] = i
         if len(allowed)<n:
             raise ValueError('Insufficient source colours')
-        originals = {h.upper() for h in targets if h.upper() in SOURCES}
-        if not originals.issubset(allowed):
+        if not set(locked).issubset(allowed):
             raise ValueError('Exact reference HEX outside this card. Check the chosen card or specify role colours directly')
         if lines:
             allowed = [h for h in allowed if 1.05/(luminance(h)+.05)>=3]
-            if not originals.issubset(allowed):
+            if not set(locked).issubset(allowed):
                 raise ValueError('Exact reference ink lacks line contrast on white. Use outlined marks or dark casings')
             if len(allowed)<n:
                 raise ValueError('Insufficient contrast on white')
-        def lab(values):
-            rgb = np.array([list(bytes.fromhex(h[1:])) for h in values])/255
-            linear = np.where(rgb<=.04045, rgb/12.92, ((rgb+.055)/1.055)**2.4)
-            xyz = linear @ np.array([[.4124564,.3575761,.1804375],[.2126729,.7151522,.0721750],
-                                     [.0193339,.1191920,.9503041]]).T / [.95047,1.,1.08883]
-            d = 6/29
-            x,y,z = np.where(xyz>d**3,np.cbrt(xyz),xyz/(3*d*d)+4/29).T
-            return np.column_stack((116*y-16,500*(x-y),200*(y-z)))
-        cost = np.linalg.norm(lab(targets)[:,None,:]-lab(allowed)[None,:,:],axis=2)
-        # Exact originals are already decisions. Reserve the first occurrence
-        # of a repeated anchor, then match the remaining roles one-to-one.
-        locked = {}
-        for i, target in enumerate(targets):
-            if target.upper() in allowed:
-                locked.setdefault(target.upper(), i)
+        cost = np.linalg.norm(_lab(targets)[:,None,:]-_lab(allowed)[None,:,:],axis=2)
+        # Reserve exact originals before matching approximate targets one-to-one.
         for h, i in locked.items():
             cost[i,:] = np.inf
             cost[i,allowed.index(h)] = 0
@@ -455,10 +462,11 @@ if __name__ == '__main__':
     import argparse
     cli = argparse.ArgumentParser(description='Choose explicit original inks, match approximate reference anchors or screen draft colours.')
     cli.add_argument('--palette', help='Restrict to one card or explicitly assign comma-separated HEX values')
-    cli.add_argument('--targets', nargs='+', help='Approximate reference HEX anchors, one per label')
+    cli.add_argument('--targets', nargs='+', help='One reference HEX per label. Show final DeltaE76 distances on stdout')
     cli.add_argument('--allow-mix', action='store_true', help='Search all available inks without a single-card preference')
     cli.add_argument('--list', action='store_true', help='Show every original ink and its source')
-    cli.add_argument('--lines', action='store_true', help='Require at least 3:1 contrast on white')
+    cli.add_argument('--contrast', action='store_true', help='With --list, show contrast on white for each original ink')
+    cli.add_argument('--lines', action='store_true', help='For unoutlined lines on white only. Require at least 3:1 contrast')
     cli.add_argument('--flow', action='store_true', help='Compare ribbons with other destination nodes')
     cli.add_argument('--labels', nargs='+')
     cli.add_argument('--out', type=Path)
@@ -467,8 +475,14 @@ if __name__ == '__main__':
     cli.add_argument('--cvd', action='store_true', help='Screen two simulated views (requires colorspacious)')
     args = cli.parse_args()
     if args.list:
-        print(json.dumps(palettes,indent=2))
+        report = palettes
+        if args.contrast:
+            report = {card: {h: round(1.05/(luminance(h)+.05), 2) for h in inks}
+                      for card, inks in palettes.items()}
+        print(json.dumps(report,indent=2))
         raise SystemExit(0)
+    if args.contrast:
+        cli.error('Use --contrast with --list')
     if not args.labels or not args.out:
         cli.error('Supply --labels and --out or use --list')
     if args.palette is None and args.targets is None:
@@ -477,6 +491,12 @@ if __name__ == '__main__':
         key = propose(args.palette,args.labels,args.cvd,args.flow,lines=args.lines,targets=args.targets,
                       allow_mix=args.allow_mix)
         inks = list(key['colors'].values())
+        if args.targets:
+            import numpy as np
+            # A single-card match can differ from the unrestricted assignment.
+            distances = np.linalg.norm(_lab(args.targets)-_lab(inks), axis=1)
+            for label, target, ink, delta in zip(args.labels, args.targets, inks, distances):
+                print(f'{label}  {target.upper()} -> {ink} ({SOURCES[ink]})  DeltaE76={delta:.2f}')
         if len(inks)>1 and (args.cvd or args.flow or args.levels):
             gaps = _gaps(inks,lines=args.lines,flow=args.flow,cvd=args.cvd,levels=args.levels)
             for i,a in enumerate(args.labels):

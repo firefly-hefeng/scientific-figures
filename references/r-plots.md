@@ -52,6 +52,8 @@ python scripts/r_plots.py upset references/inputs/upset.csv --unit Particles --o
 
 从[共用设置](production.md)读取项目的 `style.json`。使用 [r_style.R](../scripts/r_style.R) 给局部图对象加主题，保留原生统计图层。下例假定 `d` 有 `group`、`time` 和 `signal` 列，组名已登记。先从设计确定整数刻度 `xt`、`yt`，用命名向量 `shapes` 区分各组。时间点间有连续观测依据时才连线。
 
+只运行 `studio.py --style-out style.json` 时，样式保留字体和版式，绘图限黑白。`figure_colours(s, "Signal")` 返回单组黑色。多组黑白图可用形状、线型或分面区分，无需映射组别到颜色。
+
 未使用名称表时，可在生成样式时用 `--palette` 指定与组数相同的 HEX 列表，按首次出现顺序绑定。若只选了色卡，先查看 `s$card`，用 `figure_colours(s, d$group, swatches = chosen)` 传入自行选好的无名称 HEX 向量。将返回的命名颜色随读数保存。跨轮次遇到组序变化或子集时，改用名称表。已登记的映射不允许被 `swatches` 覆盖。
 
 ```r

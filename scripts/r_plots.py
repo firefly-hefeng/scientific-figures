@@ -207,7 +207,11 @@ def finish(out, name, strict_colors):
         raise ValueError('Refusing to overwrite a previous export')
     plan = json.loads((book/'plan.json').read_text('utf8'))
     palette = plan['palette']
-    if (plan['card'] != pool(palette)
+    # A typography-only style has one black ink and no colour map or derived fills.
+    card = ['#000000'] if palette is None else pool(palette)
+    if (plan['card'] != card
+            or (palette is None and (plan['colors'] not in (None, [], {})
+                                      or plan['color_key_sha256'] is not None or plan['tints']))
             or not isinstance(plan['labels'], list) or not plan['labels']):
         raise ValueError('Expected a figure_export() plan with verified colours and declared labels')
     labels = [style_guard.serial(s) for s in plan['labels']]

@@ -105,17 +105,22 @@ class SeriesTests(unittest.TestCase):
         a,b='#3E4F94','#257D8B'
         first=self.plan('One',color=choice(a))
         stale=self.plan('Two',color=choice(b))
+        self.assertEqual(self.load(stale)['color_context']['new_roles'], {'A': b})
         self.finish(plate('First',a),first)
         before=self.journal.read_bytes()
         changed=plate('Second',b)
         result=self.finish(changed,stale,code=1)
         self.assertIn('Colour changed',result['series']['errors'][0])
+        self.assertEqual(result['series']['color_context']['changed_roles'], {'A': {'from': a, 'to': b}})
         self.finish(changed,self.plan('Two'),code=1)
         fresh=self.plan('Two',color=choice(a))
         self.assertEqual(self.load(fresh)['color_history'],{'A':a})
         self.finish(changed,fresh,code=1)
         self.assertEqual(before,self.journal.read_bytes())
-        self.finish(plate('Third',a),fresh)
+        final = self.finish(plate('Third',a),fresh)['series']['color_context']
+        self.assertEqual(final, self.load(fresh)['color_context'])
+        self.assertEqual(final['inherited_roles'], {'A': a})
+        self.assertFalse(final['repeated_sets'])
         self.assertEqual(self.load()['records'][1]['actual_inks'],[a])
 
     def test_one_per_process_two_preplanned_rounds_and_real_exception(self):
@@ -301,6 +306,20 @@ class SeriesTests(unittest.TestCase):
         self.assertFalse(series.assess(amount, history))
         self.assertFalse(series.assess(amount, history, evidence))
 
+    def test_palette_handoff_to_named_renderers(self):
+        from palettes import named_colors
+        choice = dict(reference='panel c',reason='paired exposures',
+                      colors={'intervention':'#dca7eb','control':'#A0D0D0'},
+                      export_names={'intervention':'Active'})
+        plan = self.cli('--plan',self.request('Dose',color=choice))
+        key = named_colors(plan/'colors.json',['control','Active'])
+        self.assertEqual(key['colors'],{'Active':'#DCA7EB','control':'#A0D0D0'})
+        mono = self.cli('--plan',self.request('Mono'))
+        self.assertFalse((mono/'colors.json').exists())
+        choice['colors']['control']='#DCA7EB'
+        shared = self.cli('--plan',self.request('Shared',color=choice))
+        self.assertFalse((shared/'colors.json').exists())
+
     def test_optional_reference_index_is_advisory_and_local(self):
         path = self.root/'local-library.json'
         view = series.consider('change',self.journal)
@@ -381,6 +400,59 @@ class SeriesTests(unittest.TestCase):
         self.assertFalse(series.color_pattern(['#257D8B','#68BED9']))
         self.assertTrue(series.color_pattern(['#257D8B','#ED8D5A','#909291']))
         self.assertFalse(series.color_pattern(['#257D8B','#ED8D5A','#72B063']))
+
+    def test_reuse_is_advisory_for_new_roles_and_independent_of_order(self):
+        def row(uid, **inks):
+            return dict(id=uid, color=dict(reference='Panel A', reason='Measure', colors=inks))
+        empty = series.color_context([])
+        self.assertNotRegex(empty['guidance'].lower(), 'blue|orange|warm|cool')
+        self.assertFalse(empty['repeated_sets'])
+        a, b, c = '#DCA7EB', '#B7F5DE', '#A7C0DF'
+        first = row('F1', A=a, B=b, C=c)
+        inherited = row('F2', C=c.lower(), A=a, B=b)
+        new = row('F3', D=b, E=c, F=a)
+        history = [dict(id='Legacy'), first, inherited]
+        self.assertFalse(series.color_context(history)['repeated_sets'])
+        self.assertFalse(series.color_context(history, first)['repeated_sets'])
+        self.assertFalse(series.color_context(history, row('Subset', G=b, H=c))['repeated_sets'])
+        repeat = [dict(inks=sorted([a,b,c]), figures=['F1', 'F3'])]
+        self.assertEqual(series.color_context(history, new)['repeated_sets'], repeat)
+        self.assertEqual(series.color_context(history + [new])['repeated_sets'], repeat)
+        self.assertFalse(series.check_color(history, new))
+        mixed = series.color_context(history, row('F4', A=a, B=c, G=b))
+        self.assertEqual(mixed['new_roles'], {'G': b})
+        self.assertEqual(mixed['changed_roles'], {'B': {'from': b, 'to': c}})
+        self.assertEqual(mixed['inherited_roles'], {'A': a})
+        self.assertEqual(mixed['repeated_sets'][0]['figures'], ['F1','F4'])
+
+    def test_ink_reassigned_across_different_subsets_is_only_a_review_signal(self):
+        def row(uid, **inks):
+            return dict(id=uid, color=dict(reference='Panel A', reason='Measure', colors=inks))
+        a, b, c = '#DCA7EB', '#B7F5DE', '#A7C0DF'
+        first = row('F1', A=a, B=b)
+        history = [first, row('F2', A=a.lower())]
+        other = row('F3', C=c, D=a.lower())
+        context = series.color_context(history, other)
+        expected = {a: {'F1': ['A'], 'F3': ['D']}}
+        self.assertEqual(context['reassigned_inks'], expected)
+        self.assertFalse(context['repeated_sets'])
+        self.assertFalse(series.check_color(history, other))
+        self.assertEqual(series.color_context(history + [other])['reassigned_inks'], expected)
+        for plan in (row('F4', D=a, E=c), row('F5', A=a, F='#257D8B'), other):
+            self.assertNotIn(a, series.color_context(history + [other], plan)['reassigned_inks'])
+        self.assertFalse(series.color_context([first], row('F1', D=a))['reassigned_inks'])
+        old = [first] + [row(str(i), A=a) for i in range(series.WINDOW)]
+        self.assertFalse(series.color_context(old, other)['reassigned_inks'])
+
+    def test_old_role_outside_window_does_not_create_fresh_choices(self):
+        def row(uid):
+            return dict(id=uid, color=dict(colors={'A':'#257D8B','B':'#ED8D5A'}))
+        rows = [row(str(i)) for i in range(series.WINDOW + 1)]
+        self.assertFalse(series.color_context(rows)['recent_cool_warm_pairs'])
+        self.assertFalse(series.color_context(rows)['repeated_sets'])
+        context = series.color_context(rows, row('New'))
+        self.assertEqual(context['inherited_roles'], rows[0]['color']['colors'])
+        self.assertFalse(context['new_roles'])
 
     def test_planned_svg_with_recoloured_pdf_and_no_op_paths(self):
         a,b='#EEA599','#4A5F7E'

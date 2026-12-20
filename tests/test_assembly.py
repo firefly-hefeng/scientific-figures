@@ -74,6 +74,22 @@ class CheckedAssembly(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "colour map"):
             studio.read_style("style.json")
 
+    def test_typography_alone_does_not_install_a_six_colour_cycle(self):
+        from style_guard import check
+        spec = studio.project_style()
+        self.assertIsNone(spec['palette'])
+        self.assertEqual(spec['card'], ['#000000'])
+        Path("type.json").write_text(json.dumps(spec),'utf8')
+        with studio.publication("type.json"):
+            cycle = studio.mpl.rcParams['axes.prop_cycle'].by_key()['color']
+            self.assertEqual(cycle,['#000000'])
+        rules = dict(palette=None,labels={},numbers=0)
+        self.assertFalse(check(b'<svg><rect fill="#8D2F25"/></svg>',rules)['ok'])
+        self.assertTrue(check(b'<svg><rect fill="black"/></svg>',rules)['ok'])
+        saved = studio.project_style('#8D2F25,#4E1945')
+        Path("old.json").write_text(json.dumps(saved),'utf8')
+        self.assertEqual(studio.read_style('old.json'),saved)
+
     def test_custom_plot_keeps_short_labels_and_catches_overrides(self):
         with studio.publication() as s:
             for case in ("good", "small", "foreign", "undeclared"):

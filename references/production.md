@@ -35,6 +35,8 @@ with studio.publication("style.json") as s:
                           labels=[*names, *yticks, unit, *groups])
 ```
 
+只有字体、尺寸与线条需要统一时，`studio.publication()` 不预设任何彩色色板，图形循环用黑色，验收仅允许黑白。多组黑白图要另设形状、线型或直接标签。彩色图显式传入所选原色或名称表，旧样式文件按保存的色号复现。
+
 在局部环境中创建画布、画图并导出，退出后恢复先前的 Matplotlib 样式。独立图也可用 `publication(palette=",".join(chosen_inks))`，其中 `chosen_inks` 为本图选择的原色列表。类别名挤压时尝试 35°、45°、55°、60°，优先能分离的浅角。手排或日期轴可传 `auto_angle=False` 并自行测字。无法放下时先换行、转置或拆面。使用 `scatter` 时面积单位是平方点，使用 `errorbar` 时传入的 `capsize` 是端帽全宽的一半。导出产生同名 SVG、PDF、300 dpi PNG 和检查 JSON。检查失败时保留现场，修订时换新文件名。用预定的 `bindings`、`appearance` 和 `tints` 做[对象检查](style-check.md)，组别对调需单独核对。机器无法替作者确认图例摆位和数据含义。
 
 拼版使用 `studio.assemble_checked`，按毫米布置，完成后同样复查字体、8 pt 下限与版面。批准多字族时可传 `fonts=[...]`，须分别核对各字族的字符覆盖。无文字的单独底图仅核验可用的图形与版面项目。另行插入稿件时，按新的实际宽度再验。

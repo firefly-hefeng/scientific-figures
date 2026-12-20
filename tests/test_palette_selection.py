@@ -109,7 +109,8 @@ class PaletteSelection(unittest.TestCase):
         self.assertEqual(match(exact),exact)
         self.assertEqual(p.propose(None,['X'],targets=exact[:1])['colors']['X'],exact[0])
         self.assertEqual(match(['#257D8C','#257D8B'])[1],'#257D8B')
-        self.assertEqual(match(['#257D8B']*2)[0],'#257D8B')
+        with self.assertRaisesRegex(ValueError, 'Duplicate exact reference #257D8B'):
+            match(['#257D8B']*2)
         self.assertEqual(match(['#3F5094','#E9B883']),self.inks[:2])
         self.assertLessEqual(set(match(targets,card='Estuary',allow_mix=True)),set(p.pool('Estuary')))
         many=list(p.SOURCES)[:7]
@@ -117,11 +118,33 @@ class PaletteSelection(unittest.TestCase):
         self.assertEqual(list(key['colors'].values()),many)
         self.assertEqual(p.resolve(','.join(exact),2,allow_mix=True)[1],exact)
 
-    def test_cli_allows_unrestricted_comparison(self):
-        out=self.key.with_name('mixed.json')
-        subprocess.run([sys.executable,'-B',p.__file__,'--allow-mix','--targets','#257D8B','#58B6E2',
-                        '--labels','X','Y','--out',str(out)],check=True)
-        self.assertEqual(p.named_colors(out,['X','Y'])['colors'],{'X':'#257D8B','Y':'#58B6E9'})
+    def test_cli_reports_final_distances_without_changing_mapping_format(self):
+        for flags, ink, delta in [([], '#68BED9', '9.94'), (['--allow-mix'], '#58B6E9', '4.03')]:
+            out = self.key.with_name(ink[1:]+'.json')
+            run = subprocess.run([sys.executable,'-B',p.__file__,*flags,'--targets','#257D8B','#58B6E2',
+                                  '--labels','X','Y','--out',str(out)], check=True, capture_output=True, text=True)
+            self.assertIn('X  #257D8B -> #257D8B (Estuary)  DeltaE76=0.00', run.stdout)
+            self.assertIn(f'Y  #58B6E2 -> {ink} ({p.SOURCES[ink]})  DeltaE76={delta}', run.stdout)
+            self.assertEqual(set(json.loads(out.read_text('utf8'))), {'palette','colors'})
+            self.assertEqual(p.named_colors(out,['X','Y'])['colors'], {'X':'#257D8B','Y':ink})
+
+    def test_cli_conflicting_originals_do_not_write_a_mapping(self):
+        out = self.key.with_name('conflict.json')
+        run = subprocess.run([sys.executable,'-B',p.__file__,'--targets','#257d8b','#257D8B',
+                              '--labels','X','Y','--out',str(out)], capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("Duplicate exact reference #257D8B for 'X' and 'Y'", run.stderr)
+        self.assertFalse(out.exists())
+
+    def test_list_contrast_keeps_all_originals_in_card_order(self):
+        cmd = [sys.executable,'-B',p.__file__,'--list']
+        self.assertEqual(json.loads(subprocess.check_output(cmd)), p.palettes)
+        report = json.loads(subprocess.check_output([*cmd,'--contrast']))
+        self.assertEqual(list(report), list(p.palettes))
+        for card, inks in p.palettes.items():
+            self.assertEqual(list(report[card]), inks)
+            for ink in inks:
+                self.assertAlmostEqual(report[card][ink], 1.05/(p.luminance(ink)+.05), places=2)
 
     def test_exact_reference_inks_never_silently_substituted(self):
         with self.assertRaisesRegex(ValueError, 'contrast'):

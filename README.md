@@ -140,7 +140,7 @@ python scripts/render.py all --out build
 | `code/` · `data/` | 本次运行使用的脚本、原始输入与派生数据 |
 | `lab-notebook/` | 毫米坐标、文件校验值和组图预览 |
 
-先用 `python scripts/palettes.py --list` 看全库。先打开原图，读取图下标色，优先试对应卡内与当前数据角色相符的组合。既有同名组保留颜色。规划与单图验收均传 `--reference 原图`，核查两次文件摘要、每种原色和实际 SVG、PDF。索引可按文件内容绑定色板，规则见[连续出图](references/series-review.md)。主数据不自动混白。确需定量中间档才显式启用 `--allow-tints`，同时写清原因。用 `--color-map states.json` 按名称复用，或用 `--palette` 指定带引号、逗号分隔的原色序列。可用 `--targets` 辅助匹配参考色。彩色图在[逐张计划](references/series-review.md)的 `color` 中记录参考、取舍和原色。未指定配色的旧调用只供试绘。核对[校样报告](references/finishing.md)中的文字对比与近色提示。
+先用 `python scripts/palettes.py --list` 看全库。本机已登记且允许读取全部标色原图时，用 `python scripts/batch_review.py --reference-board lab-notebook/F01-refs.png` 并排比较原图、色块和色号。分开检查新角色和既有组色。无参 `studio.publication()` 仅用黑白。先打开原图，读取图下标色，优先试对应卡内与当前数据角色相符的组合。既有同名组保留颜色。规划与单图验收均传 `--reference 原图`，核查两次文件摘要、每种原色和实际 SVG、PDF。索引可按文件内容绑定色板，规则见[连续出图](references/series-review.md)。主数据不自动混白。确需定量中间档才显式启用 `--allow-tints`，同时写清原因。按名称复用时，可直接用计划目录生成的 `--color-map colors.json`，或用 `--palette` 指定带引号、逗号分隔的原色序列。可用 `--targets` 辅助匹配参考色。彩色图在[逐张计划](references/series-review.md)的 `color` 中记录参考、取舍和原色。未指定配色的旧调用只供试绘。核对[校样报告](references/finishing.md)中的文字对比与近色提示。
 
 新图默认按最终尺寸选择 Arial 等专业无衬线字体，辅助读数从 8 pt 起，刻度和图例约 8.5 pt，轴名约 9 pt。导出后[复核实际字体与字号](references/style-check.md)。已有 R 环境可用 `python scripts/r_plots.py --probe`，按任务调用 [ComplexHeatmap、ggridges、ggbeeswarm 与 ggalluvial](references/r-plots.md)。只有对应的 R 图型需要这些包。
 

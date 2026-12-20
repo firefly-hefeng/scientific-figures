@@ -9,7 +9,11 @@ figure_style <- function(path) {
   if (length(fields) != 7 || !all(vapply(fields, positive, logical(1))) ||
       min(unlist(fields[1:4])) < 8 || is.unsorted(unlist(fields[1:4])))
     stop("Missing or invalid physical dimensions")
-  if (length(style$palette) != 1 || !length(style$card) ||
+  mono <- is.null(style$palette)
+  if (!"palette" %in% names(style) ||
+      (mono && (!identical(style$card, "#000000") || !is.null(style$colors) ||
+                !is.null(style$color_key_sha256))) ||
+      (!mono && length(style$palette) != 1) || !length(style$card) ||
       !all(grepl("^#[A-F0-9]{6}$", style$card)) || anyDuplicated(style$card))
     stop("Use the colours recorded by studio.py")
   if (!is.null(style$colors)) {
@@ -31,8 +35,9 @@ figure_colours <- function(style, groups, swatches = NULL) {
     if (!all(keys %in% names(style$colors))) stop("Supply a --color-map covering every plotted group")
     inks <- style$colors[keys]
   } else {
-    # Only an explicit HEX list specifies an order. A named card is a selection pool.
-    if (is.null(swatches) && startsWith(style$palette, "#")) swatches <- style$card
+    # A typography-only style supplies one black ink. Named cards remain selection pools.
+    if (is.null(swatches) && (is.null(style$palette) || startsWith(style$palette, "#")))
+      swatches <- style$card
     if (!is.character(swatches) || length(swatches) != length(keys) || !is.null(names(swatches)))
       stop("Supply one unnamed selected swatch per group in first appearance order")
     inks <- stats::setNames(toupper(swatches), keys)

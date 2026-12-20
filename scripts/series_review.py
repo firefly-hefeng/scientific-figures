@@ -136,14 +136,48 @@ def color_pattern(colors):
             and any(h <= 45 or h >= 345 for h in hues))
 
 
-def color_context(records):
-    recent_pairs = []
-    for r in records[-WINDOW:]:
-        colors = r.get('color', {}).get('colors', {})
+def color_context(records, design=None):
+    """Count fresh choices in the recent window, tracking identities over the whole journal."""
+    def mapping(row):
+        return {role: ink.upper() for role, ink in row.get('color', {}).get('colors', {}).items()}
+
+    def record_roles(uses, uid, assignments):
+        for role, ink in assignments.items():
+            uses.setdefault(ink, {}).setdefault(uid, []).append(role)
+
+    known, groups, recent_pairs, uses = {}, {}, [], {}
+    uid = design.get('id') if design else None
+    for index, row in enumerate(records):
+        colors = mapping(row)
+        fresh = {role: ink for role, ink in colors.items() if known.get(role) != ink}
+        known.update(colors)
+        if not fresh or index < len(records)-WINDOW or row['id'] == uid:
+            continue
+        record_roles(uses, row['id'], fresh)
+        groups.setdefault(tuple(sorted(set(colors.values()))), []).append(row['id'])
         if color_pattern(colors.values()):
-            recent_pairs.append(dict(id=r['id'], roles=list(colors)))
-    return dict(recent_cool_warm_pairs=recent_pairs,
-                guidance='Retain group identity. For new roles read the reference panel before reusing a blue/orange pair. Compare another subset from that card, without rotating colours for variety.')
+            recent_pairs.append(dict(id=row['id'], roles=list(colors)))
+
+    colors = mapping(design or {})
+    new = {r: c for r, c in colors.items() if r not in known}
+    inherited = {r: c for r, c in colors.items() if known.get(r) == c}
+    changed = {r: {'from': known[r], 'to': c} for r, c in colors.items() if r in known and known[r] != c}
+    if design is not None:
+        # A plan compares only its own set. A revision cannot repeat itself.
+        key = tuple(sorted(set(colors.values())))
+        groups = {key: groups[key] + [uid]} if (new or changed) and key in groups else {}
+        fresh = {r: c for r, c in colors.items() if r in new or r in changed}
+        uses = {ink: by_id for ink, by_id in uses.items() if ink in fresh.values()}
+        record_roles(uses, uid, fresh)
+    repeated = [dict(inks=list(key), figures=ids) for key, ids in groups.items() if len(ids) > 1]
+    # A shared ink can change meaning even when every palette subset differs.
+    reassigned = {ink: by_id for ink, by_id in uses.items() if len(by_id) > 1
+                  and len({role for names in by_id.values() for role in names}) > 1}
+    return dict(recent_cool_warm_pairs=recent_pairs, repeated_sets=repeated,
+                reassigned_inks=reassigned,
+                new_roles=new, inherited_roles=inherited, changed_roles=changed,
+                guidance='Retain existing group colours. Choose new roles from the reference panel. '
+                         'Check whether a shared ink could confuse readers. Never rotate for variety.')
 
 
 def ink_report(sources, actual):
@@ -422,7 +456,7 @@ def prepare(source, out, series=None, prior_dir=None, *, reference=None):
                       recent=history, signals=assess(design, history), **planning(design, history))
         result['color_history'] = color_history(book['records'])
         result['color_issues'] = check_color(book['records'], design)
-        result['color_context'] = color_context(history)
+        result['color_context'] = color_context(book['records'], design)
         if reference:
             result['reference'] = reference
             issues = reference_colors(design.get('color', {}), reference.get('card'))['issues']
@@ -590,6 +624,7 @@ def decide(book, plan, record, alternative, *, reason=None, keep=None, select='p
     result = dict(status='blocked' if errors else 'ready', id=uid, recent=previous, signals=signals,
                   same_palette=same, design=design, keep=keep, reason=reason,
                   **roles(design, evidence),
+                  color_context=color_context(book['records'], design),
                   color_review=color_review(design,exported=record.get('provenance', {}).get('colors')),
                   skipped=plan['skipped'], errors=errors)
     if alternative:

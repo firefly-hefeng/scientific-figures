@@ -32,6 +32,54 @@ class BatchReviewTests(unittest.TestCase):
         source.write_text(json.dumps(rows, ensure_ascii=False), 'utf-8-sig')
         return source
 
+    def test_private_board_is_complete_unranked_and_does_not_change_the_index(self):
+        from PIL import Image
+        from hashlib import sha256
+        lib = dict(directory=str(self.root), plates={}, swatches={})
+        for i,card in enumerate(batch.palettes):
+            file = self.root/f'{i+1}.png'
+            Image.new('RGB',(9,12),(i,22,33)).save(file)
+            lib['plates'][file.name] = f'Panel {i}'
+            lib['swatches'][file.name] = dict(card=card,sha256=sha256(file.read_bytes()).hexdigest())
+        hint = batch.reference_hint({},lib)['local_library']
+        first = hint['swatches']['1.png']
+        self.assertEqual(first['panel'],'Panel 0')
+        first['originals'].clear()
+        hint['plates'].clear()
+        self.assertEqual(len(batch.palettes[first['card']]),6)
+        self.assertEqual(len(lib['plates']),8)
+        expected = sorted(batch.palettes)
+        for name in ['direct','reverse']:
+            dest = self.root/(name+'.png')
+            self.assertEqual(batch.reference_board(lib,dest),expected)
+            with Image.open(dest) as im:
+                self.assertEqual(im.size,(1440,768))
+                for i,card in enumerate(expected):
+                    for j,ink in enumerate(batch.palettes[card]):
+                        for dx,dy in [(15,322),(6,361),(19,361),(40,357),(40,365)]:
+                            actual = im.getpixel((360*(i%4)+10+dx+57*j,384*(i//4)+dy))
+                            self.assertEqual(bytes(actual),bytes.fromhex(ink[1:]))
+            lib['swatches'] = dict(reversed(list(lib['swatches'].items())))
+        self.assertEqual((self.root/'direct.png').read_bytes(),dest.read_bytes())
+        with self.assertRaises(ValueError):
+            batch.reference_board(lib,dest)
+        file.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError,'Changed reference'):
+            batch.reference_board(lib,self.root/'changed.png')
+        self.assertFalse((self.root/'changed.png').exists())
+        with self.assertRaises(ValueError):
+            batch.reference_board(None,self.root/'empty.png')
+
+    def test_short_reference_filename_is_not_a_suffix(self):
+        lib = dict(swatches={'group/1.jpg': dict(card='Estuary',sha256='1'*64)})
+        def find(label):
+            return batch.plan_reference(None,lib,dict(color=dict(reference=label)))
+        self.assertIsNone(find('11.jpg A'))
+        self.assertIsNone(find('Panel1.jpg'))
+        self.assertIsNone(find('1.jpg.png'))
+        self.assertEqual(find('group/1.jpg, panel A')['card'],'Estuary')
+        self.assertEqual(find('参见1.jpg图D')['card'],'Estuary')
+
     def test_caption_and_counts_are_independent(self):
         dots = ''.join(f'<path id="module-{n}" d="M {n+20} 30 L {n+21} 31"/>'
                        for n in range(43))

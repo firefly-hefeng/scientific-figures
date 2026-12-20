@@ -35,6 +35,23 @@ def invoke(cwd, *args):
 class ColorSelection(unittest.TestCase):
     """Exercise the colour contract even when a site has no R installation."""
 
+    def test_typography_only_plan_rejects_colour_overrides_and_unboxed_card(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / 'figures').mkdir()
+            book = out / 'lab-notebook'
+            book.mkdir()
+            plan = dict(palette=None, card=['#000000'], colors=[], color_key_sha256=None,
+                        tints=[], labels=['Signal'])
+            for override in (dict(card='#000000'), dict(card=['#257D8B']),
+                             dict(colors={'Signal': '#257D8B'}), dict(color_key_sha256='a'*64),
+                             dict(tints={'#808080': ['#000000', 50]})):
+                with self.subTest(override=override):
+                    (book / 'plan.json').write_text(json.dumps(dict(plan, **override)), 'utf8')
+                    with self.assertRaisesRegex(ValueError, 'verified colours'):
+                        r_plots.finish(out, 'Fig', True)
+                    self.assertFalse((book / 'Fig-rules.json').exists())
+
     def test_no_upset_whitelist_and_no_fixed_sign_order(self):
         for name, inks in palettes.items():
             with self.subTest(name=name):
@@ -263,6 +280,44 @@ class RPlots(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('Duplicate object ID', proc.stdout)
         self.assertFalse(list(self.out.rglob('Fig.*')))
+
+    def test_custom_typography_only_round_trip(self):
+        for pkg in ('ggplot2', 'svglite', 'systemfonts', 'jsonlite'):
+            if self.packages[pkg] == 'missing':
+                self.skipTest(f'{pkg} is unavailable')
+        subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/studio.py'),
+                        '--style-out', 'style.json'], cwd=self.temp, check=True)
+        style = json.loads((self.temp / 'style.json').read_text('utf8'))
+        (self.temp / 'wrong.json').write_text(json.dumps(dict(style, card=['#257D8B'])), 'utf8')
+        del style['palette']
+        (self.temp / 'missing.json').write_text(json.dumps(style), 'utf8')
+        script = self.temp / 'mono.R'
+        script.write_text('''
+library(ggplot2)
+source(commandArgs(trailingOnly = TRUE)[1], encoding = "UTF-8")
+s <- figure_style("style.json")
+ink <- figure_colours(s, "Signal")
+stopifnot(identical(ink, c(Signal = "#000000")),
+          inherits(try(figure_colours(s, c("A", "B")), silent = TRUE), "try-error"),
+          inherits(try(figure_style("wrong.json"), silent = TRUE), "try-error"),
+          inherits(try(figure_style("missing.json"), silent = TRUE), "try-error"))
+d <- data.frame(x = 1:3, y = c(1, 3, 2))
+p <- ggplot(d, aes(x, y)) + geom_point(colour = unname(ink), size = 2) +
+  scale_x_continuous(NULL, breaks = NULL) + scale_y_continuous("Signal", breaks = NULL) +
+  figure_theme(s)
+figure_export(p, s, "New figures", 89, 57, labels = "Signal", evidence = d)
+''', 'utf8')
+        r_plots.run(r_plots.rscript(None), script, str(ROOT / 'scripts/r_style.R'), self.temp)
+        book = self.out / 'lab-notebook'
+        plan = json.loads((book / 'plan.json').read_text('utf8'))
+        self.assertIsNone(plan['palette'])
+        self.assertEqual(plan['card'], ['#000000'])
+        self.assertEqual(plan['labels'], ['Signal'])
+        result = invoke(self.temp, '--custom', str(self.out), '--name', 'Fig')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        report = json.loads((book / 'Fig-style.json').read_text('utf8'))
+        self.assertIsNone(report['palette'])
+        self.assertTrue(report['ok'], report)
 
     def test_custom_ggplot_from_other_directory(self):
         for pkg in ('ggplot2', 'svglite', 'systemfonts', 'jsonlite'):

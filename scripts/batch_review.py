@@ -67,7 +67,7 @@ def plan_reference(path, library, design):
     # Older prompts may cite a unique printed plate without passing the file until review.
     note = design.get('color',{}).get('reference','')
     hits = [dict(file=Path(k).name,**v) for k,v in (library or {}).get('swatches',{}).items()
-            if Path(k).name in note]
+            if re.search(r'(?<![\w.-])'+re.escape(Path(k).name)+r'(?![\w-]|\.\w)',note,re.ASCII)]
     return hits[0] if len(hits)==1 else None
 
 
@@ -122,11 +122,15 @@ def compare_reference(plan, reference, record):
 
 def reference_hint(view, library):
     if library:
-        view['local_library'] = dict(library)
+        local = view['local_library'] = dict(library, plates=dict(library['plates']))
         if 'swatches' in library:
-            view['local_library']['swatches'] = {
-                name: dict(card=spec['card'], originals=palettes[spec['card']])
-                for name,spec in library['swatches'].items()}
+            local['swatches'] = {
+                name: dict(card=spec['card'], originals=list(palettes[spec['card']]),
+                           panel=library['plates'][name])
+                for name,spec in marked_plates(library)}
+            view['reference_board'] = ('If all marked images are in scope, run --reference-board <new.png> '
+                'and view it locally. Alphabetical order is not a ranking. Compare eligible originals '
+                'by mark size and role, separating existing identities from new roles.')
         view['reference_check'] = ('The authorized library is a visual resource, separate from research projects. '
             'Respect explicit read restrictions. A write-only restriction on other directories does not restrict reading references. '
             'When permitted, open a relevant original from local_library before choosing a chart. '
@@ -135,6 +139,60 @@ def reference_hint(view, library):
             'If a layout lacks labels, select a marked colour reference separately. '
             'Pass the colour plate via --reference in both --plan and review. Respect user restrictions.')
     return view
+
+
+def marked_plates(library):
+    return sorted((library or {}).get('swatches',{}).items(), key=lambda p:(p[1]['card'],p[0]))
+
+
+def reference_board(library, output):
+    """Private contact sheet. Only this explicit operation opens all indexed colour plates."""
+    entries = marked_plates(library)
+    if not entries:
+        raise ValueError('No indexed colour plates. Compare the permitted originals directly')
+    output = Path(output)
+    if output.suffix.lower() != '.png' or output.exists():
+        raise ValueError('Choose a new local PNG for the reference board')
+    root = Path(library['directory']).expanduser().resolve(strict=True)
+    cols = min(4,len(entries))
+    width, height = 360, 384
+    with pdf.open() as doc:
+        page = doc.new_page(width=width*cols,height=height*math.ceil(len(entries)/cols))
+        for i,(name,spec) in enumerate(entries):
+            path = (root/name).resolve(strict=True)
+            if not path.is_relative_to(root) or not path.is_file():
+                raise ValueError('Reference must be a file under the indexed directory')
+            content = path.read_bytes()
+            if sha256(content).hexdigest()!=spec['sha256']:
+                raise ValueError(f'Changed reference: {name}. Check its printed labels before re-indexing')
+            x,y = width*(i%cols)+10,height*(i//cols)
+            card = spec['card']
+            page.insert_text((x,y+19),card,fontname='hebo',fontsize=14)
+            frame = pdf.Rect(x,y+26,x+340,y+308)
+            with pdf.open(stream=content,filetype=path.suffix[1:]) as src:
+                if len(src)!=1:
+                    raise ValueError('Expected a single reference page')
+                if src.is_pdf:
+                    page.show_pdf_page(frame,src,0)
+                else:
+                    page.insert_image(frame,stream=content,keep_proportion=True)
+            # Keep chip size constant even for cards with fewer swatches.
+            for j,ink in enumerate(palettes[card]):
+                left = x+57*j
+                rgb = tuple(v/255 for v in bytes.fromhex(ink[1:]))
+                page.draw_rect((left,y+316,left+53,y+333),color=None,fill=rgb)
+                page.insert_text((left+1,y+346),ink,fontsize=10)
+                # Compare the same ink at the same size, with and without a casing.
+                page.draw_circle((left+6,y+361),4.5,color=None,fill=rgb)
+                page.draw_circle((left+19,y+361),4.5,color=(0,0,0),fill=rgb,width=.8)
+                page.draw_line((left+29,y+357),(left+52,y+357),color=rgb,width=2)
+                page.draw_line((left+29,y+365),(left+52,y+365),color=(0,0,0),width=3.6)
+                page.draw_line((left+29,y+365),(left+52,y+365),color=rgb,width=2)
+        data = page.get_pixmap().tobytes('png')
+    output.parent.mkdir(parents=True,exist_ok=True)
+    with output.open('xb') as fp:
+        fp.write(data)
+    return [spec['card'] for _,spec in entries]
 
 
 def anchors(target, parents, ids, counted):
@@ -482,6 +540,7 @@ if __name__ == '__main__':
     cli.add_argument('--series', type=Path, help='Project journal (default lab-notebook/figure-series.json)')
     cli.add_argument('--design', type=Path, help='Saved plan.json for a single finished SVG')
     cli.add_argument('--reference', type=Path, help='Bind the colour reference in --plan and compare it to the final pair on review')
+    cli.add_argument('--reference-board', type=Path, help='Compare all permitted indexed colour references in one new local PNG')
     cli.add_argument('--alternative', type=Path, help='Other rendered SVG/PDF pair for comparison')
     cli.add_argument('--select', choices=['primary','alternative'], default='primary',
                      help='Which planned design the positional final SVG represents')
@@ -495,6 +554,16 @@ if __name__ == '__main__':
     cli.add_argument('--fonts', nargs='+', help='permitted PDF font families, quote multi-word names')
     args = cli.parse_args()
     try:
+        if args.reference_board:
+            if len(sys.argv) != (2 if sys.argv[1].startswith('--reference-board=') else 3):
+                cli.error('Use --reference-board <new.png> separately')
+            library = local_library()
+            cards = reference_board(library,args.reference_board)
+            print('Reference board:',args.reference_board,', '.join(cards))
+            for name, spec in marked_plates(library):
+                card = spec['card']
+                print(card, ' '.join(palettes[card]), name, library['plates'][name], sep=' | ')
+            raise SystemExit(0)
         if args.consider:
             allowed = {'--consider', '--prior', '--series'}
             if args.source or any(a.split('=',1)[0] not in allowed for a in sys.argv[1:] if a.startswith('--')):
@@ -518,8 +587,19 @@ if __name__ == '__main__':
             decision = series.prepare(args.plan, args.out, args.series, args.prior, reference=bound)
             if bound and bound.get('card'):
                 print('Original reference card:',bound['card'],palettes[bound['card']])
-            if decision['color_context']['recent_cool_warm_pairs']:
-                print('Recent pairs:', decision['color_context'])
+            if decision['design'].get('color'):
+                context = decision['color_context']
+                for key in ('new_roles','inherited_roles','changed_roles','repeated_sets','reassigned_inks'):
+                    if context.get(key):
+                        print(key,context[key])
+                choice = decision['design']['color']
+                names = choice.get('export_names',{})
+                table = {names.get(k,k): v.upper() for k,v in choice['colors'].items()}
+                if not decision['color_issues'] and len(set(table.values())) == len(table):
+                    with (args.out/'colors.json').open('x',encoding='utf8') as fp:
+                        json.dump(dict(colors=table),fp,ensure_ascii=False,indent=2)
+                        fp.write('\n')
+                    print('For named roles use --color-map', args.out/'colors.json')
             if library:
                 reference = decision['design'].get('color',{}).get('reference','')
                 if not any(Path(k).name in reference for k in library['plates']):

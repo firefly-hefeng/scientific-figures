@@ -10,6 +10,114 @@ from PIL import Image
 import pymupdf as pdf
 
 
+def _ink(rgb):
+    """Use nominal sRGB, not the sometimes truncated channels of a rendered pixel."""
+    if not rgb:
+        return None
+    color = '#' + bytes(round(min(1., max(0., c)) * 255) for c in rgb).hex().upper()
+    return color if color not in ('#000000', '#FFFFFF') else None
+
+
+def _has_area(items):
+    """Exclude open line segments and collinear fill-only paths, even on a diagonal."""
+    end = origin = direction = None
+    for op, *points in items:
+        if op == 're':
+            if not pdf.Rect(points[0]).is_empty:
+                return True
+            end = None
+            continue
+        if op == 'qu':
+            points = points[0]
+        if points[0] != end:
+            origin, direction = points[0], None
+        for x, y in points[1:]:
+            dx, dy = x - origin[0], y - origin[1]
+            if direction:
+                # Nested page transforms can add a few ten-thousandths of a
+                # point of drift to an otherwise straight segment.
+                scale = max(abs(dx), abs(dy), abs(direction[0]), abs(direction[1]))
+                if abs(dx * direction[1] - dy * direction[0]) > scale * .0001:
+                    return True
+            elif dx or dy:
+                direction = dx, dy
+        end = points[-1]
+    return False
+
+
+def vector_inks(path, *, pixel_dpi=None):
+    """Read one PDF's nominal data inks, separate from text and raster content.
+
+    Return sorted HEX sets, including grey, excluding black and white. Group and
+    path alpha flag source inks before blending. Clip bounds are rectangular.
+    Optional pixel_counts counts exact matches on the rendered page, not
+    individual objects. Thin strokes, overpainting and channel truncation can
+    leave an ink unconfirmed. A match cannot prove its role or visibility on
+    every object. Neither raster colours nor antialiasing create vector inks.
+    """
+    if pixel_dpi is not None and (type(pixel_dpi) is not int or not 36 <= pixel_dpi <= 600):
+        raise ValueError('Expected 36 to 600 dpi')
+    with pdf.open(path) as doc:
+        if not doc.is_pdf or len(doc) != 1:
+            raise ValueError('Supply one single-page PDF at a time')
+        page = doc[0]
+        frame = page.rect * page.derotation_matrix
+        fills, strokes, translucent = set(), set(), set()
+        # Form XObjects (assembled panels) may nest clips and transparency groups.
+        stack = [(frame, 1.)]
+        for item in page.get_cdrawings(extended=True):
+            del stack[item['level']+1:]
+            clip, alpha = stack[-1]
+            if item['type'] == 'clip':
+                stack.append((clip & pdf.Rect(item['scissor']), alpha))
+                continue
+            if item['type'] == 'group':
+                stack.append((clip & pdf.Rect(item['rect']), alpha * item['opacity']))
+                continue
+            if not alpha or clip.is_empty or not item.get('items'):
+                continue
+            box = pdf.Rect(item['rect'])
+            fill = _ink(item.get('fill'))
+            opacity = item.get('fill_opacity', 0) * alpha
+            if fill and opacity and box.intersects(clip) and _has_area(item['items']):
+                fills.add(fill)
+                if opacity < 1:
+                    translucent.add(fill)
+            stroke = _ink(item.get('color'))
+            opacity = item.get('stroke_opacity', 0) * alpha
+            if not stroke or not opacity:
+                continue
+            # PDF round caps can represent a genuine dot at zero length.
+            if not (box.width or box.height) and item['lineCap'][0] != 1:
+                continue
+            radius = item['width']/2 or .01  # PDF hairlines have device-dependent width.
+            if (box + (-radius, -radius, radius, radius)).intersects(clip):
+                strokes.add(stroke)
+                if opacity < 1:
+                    translucent.add(stroke)
+        text, translucent_text = set(), set()
+        for span in page.get_texttrace():
+            color = _ink(span['color'])
+            if (color and span['type'] in (0, 1) and span['opacity']
+                    and frame.intersects(pdf.Rect(span['bbox']))
+                    and any(not chr(c[0]).isspace() for c in span['chars'])):
+                text.add(color)
+                if span['opacity'] < 1:
+                    translucent_text.add(color)
+        result = dict(inks=sorted(fills | strokes), fills=sorted(fills), strokes=sorted(strokes),
+                      translucent=sorted(translucent), text_inks=sorted(text),
+                      translucent_text=sorted(translucent_text))
+        if pixel_dpi is not None:
+            if page.rect.get_area() * (pixel_dpi/72)**2 > 24_000_000:
+                raise ValueError('Reduce pixel_dpi to keep the proof under 24 megapixels')
+            pix = page.get_pixmap(dpi=pixel_dpi, colorspace=pdf.csRGB, alpha=False, annots=False)
+            counts = pix.color_count(colors=True)
+            hits = {k: counts.get(bytes.fromhex(k[1:]), 0) for k in result['inks']}
+            result.update(pixel_dpi=pixel_dpi, pixel_counts=hits,
+                          unconfirmed=[k for k, n in hits.items() if not n])
+        return result
+
+
 def _linear(rgb):
     values = rgb.astype(np.float32) / 255
     return np.where(values <= .04045, values / 12.92, ((values + .055) / 1.055)**2.4)

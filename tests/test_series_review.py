@@ -27,7 +27,7 @@ class SeriesTests(unittest.TestCase):
         self.counter += 1
         return self.root/f'proof-{self.counter}'
 
-    def pair(self, name, kind='interval', size=9, radius=2.3):
+    def pair(self, name, kind='interval', size=9, radius=2.3, ink='#000000'):
         """No template, custom object IDs, or labels that disclose a chart type."""
         path = self.root/f'{name}.svg'
         objects = []
@@ -40,11 +40,11 @@ class SeriesTests(unittest.TestCase):
                 x = 80+21*i
                 if kind == 'interval':
                     p.draw_line((x-25,y),(x+32,y))
-                    p.draw_circle((x,y),radius,fill=(.1,.2,.3))
+                    p.draw_circle((x,y),radius,fill=tuple(v/255 for v in bytes.fromhex(ink[1:])))
                     objects.append(f'<path d="M{x-25} {y}h57" stroke="black"/>'
                                    f'<circle cx="{x}" cy="{y}" r="{radius}"/>')
                 else:
-                    p.draw_rect((30,y-5,x,y+5),fill=(.1,.2,.3))
+                    p.draw_rect((30,y-5,x,y+5),fill=tuple(v/255 for v in bytes.fromhex(ink[1:])))
                     objects.append(f'<rect x="30" y="{y-5}" width="{x-30}" height="10"/>')
             doc.save(path.with_suffix('.pdf'))
         path.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="240pt" height="140pt" '
@@ -99,7 +99,7 @@ class SeriesTests(unittest.TestCase):
         def choice(ink):
             return dict(reference='Muted marker on paper',reason='Retain the same cohort ink',colors={'A':ink})
         def plate(name,ink):
-            svg=self.pair(name)
+            svg=self.pair(name, ink=ink)
             svg.write_text(svg.read_text('utf8').replace('<circle ',f'<circle fill="{ink}" '),'utf8')
             return svg
         a,b='#3E4F94','#257D8B'
@@ -316,6 +316,139 @@ class SeriesTests(unittest.TestCase):
             with self.assertRaises(ValueError): batch.local_library(path)
         write('ok.pdf', [])
         with self.assertRaises(ValueError): batch.local_library(path)
+
+    def test_reference_card_bound_to_actual_bytes_and_plan(self):
+        from unittest.mock import patch
+        from PIL import Image
+        ref = self.root/'data.png'
+        Image.new('RGB',(80,40),'white').save(ref)
+        digest = sha256(ref.read_bytes()).hexdigest()
+        attrs = dict(card='Porcelain',sha256=digest)
+        catalog = dict(directory='gallery',plates={'Q/data.png':'a-b'},
+                       swatches={'Q/data.png':attrs})
+        index = self.root/'local-library.json'
+        index.write_text(json.dumps(catalog),'utf8')
+        library = batch.local_library(index)
+        hint = batch.reference_hint({},library)
+        self.assertIn('#92B4C8',hint['local_library']['swatches']['Q/data.png']['originals'])
+        self.assertEqual(library,catalog)
+        other = self.root/'copy.png'
+        other.write_bytes(ref.read_bytes())
+        bound = batch.plan_reference(other,library,{})
+        self.assertEqual(bound['card'],'Porcelain')
+        changed = dict(reference='data.png a-b',reason='Threshold',colors={'A':'#4A5F7E'})
+        bad = self.request('Bad',color=changed)
+        hinted = batch.plan_reference(None,library,self.load(bad))
+        self.assertEqual(hinted['sha256'],digest)
+        before = series.prepare(bad,self.fresh(),self.journal,reference=bound)
+        self.assertIn('Outside reference card',before['color_issues'][0])
+        ink = '#92B4C8'
+        good = dict(changed,card='Porcelain',colors={'A':ink})
+        frozen = self.cli('--plan',self.request('Test',color=good),'--reference',ref)/'plan.json'
+        svg = self.pair('Test',ink=ink)
+        svg.write_text(svg.read_text().replace('<circle ',f'<circle fill="{ink}" '),'utf8')
+        initial = self.journal.read_bytes()
+        self.finish(svg,frozen,code=1)
+        Image.new('RGB',(80,40),'black').save(ref)
+        self.finish(svg,frozen,'--reference',ref,code=1)
+        self.assertEqual(initial,self.journal.read_bytes())
+        with patch.object(batch,'local_library',return_value=library):
+            result = batch.review(svg,self.fresh(),journal=self.journal,design=frozen,reference=other)
+        self.assertEqual(result['series']['status'],'recorded')
+        self.assertEqual(result['series']['color_review']['reference']['basis'],'indexed')
+        self.assertEqual(self.load()['records'][0]['pdf_inks'],[ink])
+        self.assertEqual(self.load()['records'][0]['reference']['card'],'Porcelain')
+        for badu in [dict(attrs,card='absent'),dict(attrs,sha256='broken')]:
+            index.write_text(json.dumps(dict(catalog,swatches={'Q/data.png':badu})),'utf8')
+            with self.assertRaises(ValueError): batch.local_library(index)
+
+    def test_each_original_required_and_tints_must_be_explicit(self):
+        ink,accent='#257D8B','#ED8D5A'
+        shade=series.paper_mix(ink,ink,25)
+        choice=dict(reference='A',reason='Dense marks',colors={'A':ink,'B':accent},card='Estuary')
+        def errors(*inks, **kw):
+            return series.check_color([],dict(color=dict(choice,**kw)),inks)
+        self.assertFalse(errors(ink,accent))
+        self.assertTrue(errors(ink))
+        self.assertTrue(errors(shade,accent,tints='Auxiliary scale'))
+        self.assertTrue(errors(ink,accent,shade))
+        self.assertFalse(errors(ink,accent,shade,tints='Secondary measured level'))
+        self.assertTrue(errors(ink,accent,shade,'#123456',tints='Secondary measured level'))
+        self.assertTrue(errors(ink,accent,card='Lilac'))
+        self.assertFalse(errors(ink,accent,card='Lilac',exception='Preserve printed arm identifiers'))
+        self.assertTrue(series.reference_colors(choice,'Lilac')['issues'])
+        self.assertTrue(series.color_context([dict(id='F',color=choice)])['recent_cool_warm_pairs'])
+        self.assertFalse(series.color_pattern(['#257D8B','#68BED9']))
+        self.assertTrue(series.color_pattern(['#257D8B','#ED8D5A','#909291']))
+        self.assertFalse(series.color_pattern(['#257D8B','#ED8D5A','#72B063']))
+
+    def test_planned_svg_with_recoloured_pdf_and_no_op_paths(self):
+        a,b='#EEA599','#4A5F7E'
+        design=self.plan('Pair',color=dict(reference='Paper',reason='Arm A',colors={'A':a}))
+        svg=self.pair('Pair',ink=b)
+        svg.write_text(svg.read_text().replace('<circle ',f'<circle fill="{a}" ').replace(
+            '</svg>', '<path d="M 5 6" style="stroke:#1f77b4"/></svg>'),'utf8')
+        result=self.finish(svg,design,code=1)
+        self.assertEqual(result['figures'][0]['inks'],[a])
+        self.assertIn('Missing original PDF inks: '+a,result['series']['errors'])
+        self.assertFalse(self.load()['records'])
+
+    def test_original_in_legend_cannot_excuse_washed_out_data(self):
+        ink='#257D8B'
+        shade=series.paper_mix(ink,ink,25)
+        design=self.plan('Bars',task='amount',family='bar',alternative='distribution',
+                         color=dict(reference='Paper',reason='Direct original',colors={'A':ink}))
+        svg=self.pair('Bars',kind='bar',ink=shade)
+        svg.write_text(svg.read_text().replace('<rect ',f'<rect fill="{shade}" ').replace(
+            '</svg>',f'<rect x="200" y="3" width="10" height="8" fill="{ink}"/></svg>'),'utf8')
+        with pdf.open(svg.with_suffix('.pdf')) as doc:
+            doc[0].draw_rect((200,3,210,11),fill=tuple(v/255 for v in bytes.fromhex(ink[1:])))
+            doc.saveIncr()
+        check=self.finish(svg,design,code=1)
+        audit=check['series']['color_review']['reference']
+        self.assertEqual(audit['pdf']['originals'],[ink])
+        self.assertEqual(audit['pdf']['tints'],{shade:[ink,25]})
+        self.assertTrue(any('Unrequested PDF' in e for e in check['series']['errors']))
+        self.assertFalse(self.load()['records'])
+
+    def test_reference_scope_and_unverified_stale_pdf(self):
+        choice = dict(reference='Paper',reason='Group colours',colors={'A':'#92B4C8'})
+        lib=dict(swatches={'A.png':dict(card='Porcelain',sha256='a'*64)})
+        no_card=dict(file='F1.pdf',sha256='b'*64)
+        self.assertTrue(batch.reference_scope(choice,no_card,lib))
+        self.assertTrue(batch.reference_scope(choice,None,lib))
+        self.assertFalse(batch.reference_scope(dict(choice,exception='No permission'),None,lib))
+        self.assertFalse(batch.reference_scope(dict(choice,card='Porcelain'),no_card,lib))
+        self.assertTrue(batch.reference_scope(dict(choice,card='Porcelain'),dict(file='palettes.png'),lib))
+        orig=dict(file='A.png',sha256='a'*64,card='Porcelain')
+        plan=dict(design=dict(color=choice),reference=orig)
+        record=dict(inks=['#92B4C8'],pdf_colors=dict(inks=['#4A5F7E'],unconfirmed=[]))
+        report=batch.compare_reference(plan,orig,record)
+        self.assertTrue(report['plan_matches'])
+        self.assertFalse(report['pdf']['matches'])
+        self.assertEqual(report['pdf']['outside'],['#4A5F7E'])
+        self.assertFalse(report['verified_originals'])
+        record['pdf_colors']=dict(inks=record['inks'],unconfirmed=record['inks'])
+        self.assertFalse(batch.compare_reference(plan,orig,record)['verified_originals'])
+        record['pdf_colors']['unconfirmed']=[]
+        self.assertTrue(batch.compare_reference(plan,orig,record)['verified_originals'])
+        self.assertFalse(batch.compare_reference(dict(design=dict(color=choice)),no_card,record)['verified_originals'])
+
+    def test_svg_transparency_cannot_pass_on_nominal_hex_alone(self):
+        ink='#EEA599'
+        design=self.plan('Test',color=dict(reference='A',reason='Role A',colors={'A':ink}))
+        svg=self.pair('Plot',ink=ink)
+        svg.write_text(svg.read_text().replace('<circle ',f'<circle style="fill:{ink}; fill-opacity:0.25" '),'utf8')
+        review=self.finish(svg,design,code=1)
+        self.assertEqual(review['figures'][0]['svg_opacity'],['0.25'])
+        self.assertIn('transparency',str(review['series']['errors']))
+        self.assertFalse(self.load()['records'])
+
+    def test_implicit_line_and_invisible_moveto_are_distinct(self):
+        path=self.pair('Test')
+        path.write_text(path.read_text().replace('</svg>',
+            '<path d="M 1.2e-4,-7" stroke="#123456"/><path d="M 1 1 7 8" stroke="#E29135"/></svg>'),'utf8')
+        self.assertEqual(batch.inspect_svg(path)['inks'],['#E29135'])
 
     def test_consider_is_read_only_and_respects_project_scope(self):
         def consider(*args, code=0):

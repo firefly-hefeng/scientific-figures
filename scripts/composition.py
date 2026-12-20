@@ -16,7 +16,7 @@ import re
 
 import studio as S
 import layout_guard
-from palettes import foreground, luminance, named_colors, resolve, tint
+from palettes import foreground, named_colors, resolve, tint
 from waterfall import Artwork, font_width, plain
 
 WIDTH = 180
@@ -158,11 +158,6 @@ def count_summary(art, data, inks, left, step, bw, base, scale):
             label_x = x-.65 if track else x+readout/2
             art.text(key+'-share', label_x, row+.86, percent(n, total), readout,
                      ha='right', size=S.READOUT)
-            if track and not art.rules.get('strict_colors'):
-                # A single pale track must recede even behind the lightest mapped state.
-                track_ink = max(inks, key=luminance)
-                block(art, 'Share scale', key+'-track', x+.65, track,
-                      row-.52, row+.52, tint(art.rules, track_ink, 25))
             if n and track:
                 block(art, 'Share', key+'-bar', x+.65,
                       track*n/total, row-.7, row+.7, inks[i])
@@ -224,7 +219,6 @@ def absolute(art, data, inks, unit, main=False):
 def percent_summary(art, data, inks, unit, left):
     # A shared denominator is justified only for complete trajectories.
     paths = data.kind != 'group'
-    inks = [tint(art.rules, ink, 80) for ink in inks]
     title = unit + (f' (n = {data.totals[0]})' if paths else ' (%)')
     reserve = 0 if paths else max(13, font_width(str(max(data.totals)), S.LABEL, True)+4)
     end = 175-reserve
@@ -451,7 +445,7 @@ def transitions(art, data, inks, unit, main=False, rates=False):
         key = 'flow-{stage}-{source}-{destination}'.format(**band)
         ink = inks[band['source']]
         art.shape('Transfers', key, top + [(a, b+h) for a, b in reversed(top)],
-                  tint(art.rules, ink, 60) if main else ink, .5 if main else .35,
+                  ink, .5 if main else .35,
                   stroke='#FFFFFF' if main else '#000000')
     if main or rates:
         height, stride = transfer_counts(art, data, inks, left, step, floor, rates)

@@ -530,7 +530,7 @@ def atlas(matrix, spec, unit, rules):
 
 
 def render(source, name, view='heat', unit='Value', step=None, edition='main', strict_colors=False,
-           focus=None, palette=None, color_map=None, annotations=None):
+           focus=None, palette=None, color_map=None, annotations=None, *, allow_tints=False):
     if annotations is not None and (view != 'heat' or annotations != 'none'):
         raise ValueError('Use --annotations none only with --view heat')
     if edition not in (None, 'main', 'detail'):
@@ -549,7 +549,8 @@ def render(source, name, view='heat', unit='Value', step=None, edition='main', s
         raise ValueError('All profiles on one axis coincide. Use heat or bars instead.')
     letters = {'cluster': 'ab', 'atlas': 'abc'}.get(view, '')
     palette, mapping = signed_selection(palette, color_map)
-    palette, inks, tints = signed_scale(palette, strict=strict_colors, bars=view == 'bars')
+    palette, inks, tints = signed_scale(palette, strict=strict_colors, bars=view == 'bars',
+                                       allow_tints=allow_tints)
     rules = dict(palette=palette, inks=inks, tints=tints, labels=Counter(letters), edition=edition or 'detail',
                  legacy_cluster=edition is None and view == 'cluster', strict_colors=strict_colors,
                  numbers=0, numeric_values=[], bindings={}, appearance={}, images=[])
@@ -587,6 +588,7 @@ if __name__ == '__main__':
     cli.add_argument('--edition', choices=['main', 'detail'], default=argparse.SUPPRESS,
                      help='Use main (default) for structure or detail for values')
     cli.add_argument('--strict-colors', action='store_true')
+    cli.add_argument('--allow-tints', action='store_true', help='Derive signed bins only from two explicit endpoints')
     cli.add_argument('--palette', help='Card name, two endpoints or six original HEX inks from negative to positive')
     cli.add_argument('--color-map', type=Path, help='Project JSON with negative/positive or -3,-2,-1,1,2,3 keys')
     cli.add_argument('--focus', help='Trace one named atlas row into the site swarms')

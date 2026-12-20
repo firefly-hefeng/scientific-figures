@@ -130,8 +130,8 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(self.number('total-2'), '273')
         self.assertEqual(self.number('g4-s4-share'), '0')
         self.assertNotIn('item0_item0_g4-s4-bar', self.elements)
-        xs, _ = self.coords('g4-s4-track')
-        self.assertAlmostEqual(max(xs)-min(xs), self.record['design']['share_scale_mm'], places=5)
+        self.assertFalse(any(k.endswith('-track') for k in self.elements if k))
+        self.assertTrue(all(c=='#000000' for c,_ in self.record['tints'].values()))
         self.assertNotIn('item0_item1_g2-s0-n', self.elements)
         self.assertFalse(any(k.endswith('-frame') for k in self.elements if k))
         for j, count, total in [(0, 119, 219), (2, 94, 273), (6, 12, 155)]:
@@ -157,6 +157,7 @@ class CompositionTests(unittest.TestCase):
             swatch = self.elements[f'item0_item0_key-{i}'].find('{*}path')
             fill = self.elements[f'item0_item0_g0-s{i}'].find('{*}path')
             self.assertEqual(swatch.get('style'), fill.get('style'))
+            self.assertIn(self.record['inks'][i].lower(), fill.get('style').lower())
             self.assertNotIn(f'item0_item0_g0-s{i}-edge', self.elements)
         self.draw(self.table('group,One,Two\nA,1,2999\nB,0,8'), 'percent', edition='main')
         self.assertEqual([self.number(f'total-{j}') for j in range(2)], ['3000', '8'])
@@ -205,8 +206,10 @@ class CompositionTests(unittest.TestCase):
             self.assertAlmostEqual(max(xs)-min(xs), count*scale, places=5)
             _, ys = self.coords('flow-'+cell)
             self.assertAlmostEqual(ys[-1]-ys[0], 66*count/240, places=5)
-        for ink in self.record['inks']:
-            self.assertIn([ink, 60], self.record['tints'].values())
+        self.assertFalse(self.record['tints'])
+        for i,ink in enumerate(self.record['inks']):
+            ribbon = self.elements[f'item0_item0_flow-0-{i}-{i}'].find('{*}path')
+            self.assertIn(ink.lower(), ribbon.get('style').lower())
 
     def test_main_absent_origin_is_zero_not_a_conditional_rate(self):
         self.draw(self.table('id,A,B,C\nx,K,L,L\ny,L,L,K\nz,K,L,L'), 'flow', edition='main')

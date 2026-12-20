@@ -25,7 +25,7 @@
 
 本skill涵盖了图表设计、绘制和组图拼接的完整工作流，可以接入科研/汇报/展示等场景制图的任一阶段，并通过学习顶尖期刊中代表性图表绘制特点和工作流，达到发表级的美观程度和质量。同时产出矢量可编辑图表，可以便捷衔接后续改进和优化。
 
-**科学配色**　从 [8 组色板的 44 个原色](references/palettes.png) 中优先选用一张，必要时跨板补色，用[名称配色表](references/style-check.md#按名称复用项目配色)让同一组别跨图同色。有序水平按明度排列，正负变化围绕零点分色。<br>
+**科学配色**　对照参考图标色，从 [8 组色板的 44 个原色](references/palettes.png) 中优先取对应色板的原色，柱面、分布和流带保持原色，用[名称配色表](references/style-check.md#按名称复用项目配色)让同一组别跨图同色。有序水平按明度排列，正负变化围绕零点分色。<br>
 **分层绘图**　用代码从原始数据绘制散点、置信带和边缘分布。插画的轮廓、纹理与标注可分别编辑。<br>
 **精细拼版**　按毫米定位子图，逐行对齐热图、山脊图和森林图等数据驱动型子图。跨行、跨列组合时保留坐标范围与色阶。解决agent机械分区排版问题。<br>
 **风格控制**  固定了来自顶级刊物代表性图表的隐性经验，比如极少图注、淡黑色细线勾线、子图的二次面板扩充、可视化素材与固定统计图表的拼接。
@@ -140,7 +140,7 @@ python scripts/render.py all --out build
 | `code/` · `data/` | 本次运行使用的脚本、原始输入与派生数据 |
 | `lab-notebook/` | 毫米坐标、文件校验值和组图预览 |
 
-先用 `python scripts/palettes.py --list` 看全库。先打开实际参考图，按科学角色从一张色板取色。单卡不合适时再补色，已有同名组色保持不变。单图验收可用 `--reference` 生成本地并排校样。同一构图实际对比两种配色。用 `--color-map states.json` 按名称复用，或用 `--palette` 指定带引号、逗号分隔的原色序列。可用 `--targets` 辅助匹配参考色。彩色图在[逐张计划](references/series-review.md)的 `color` 中记录参考、取舍和原色。未指定配色的旧调用只供试绘。核对[校样报告](references/finishing.md)中的文字对比与近色提示。
+先用 `python scripts/palettes.py --list` 看全库。先打开原图，读取图下标色，优先试对应卡内与当前数据角色相符的组合。既有同名组保留颜色。规划与单图验收均传 `--reference 原图`，核查两次文件摘要、每种原色和实际 SVG、PDF。索引可按文件内容绑定色板，规则见[连续出图](references/series-review.md)。主数据不自动混白。确需定量中间档才显式启用 `--allow-tints`，同时写清原因。用 `--color-map states.json` 按名称复用，或用 `--palette` 指定带引号、逗号分隔的原色序列。可用 `--targets` 辅助匹配参考色。彩色图在[逐张计划](references/series-review.md)的 `color` 中记录参考、取舍和原色。未指定配色的旧调用只供试绘。核对[校样报告](references/finishing.md)中的文字对比与近色提示。
 
 新图默认按最终尺寸选择 Arial 等专业无衬线字体，辅助读数从 8 pt 起，刻度和图例约 8.5 pt，轴名约 9 pt。导出后[复核实际字体与字号](references/style-check.md)。已有 R 环境可用 `python scripts/r_plots.py --probe`，按任务调用 [ComplexHeatmap、ggridges、ggbeeswarm 与 ggalluvial](references/r-plots.md)。只有对应的 R 图型需要这些包。
 

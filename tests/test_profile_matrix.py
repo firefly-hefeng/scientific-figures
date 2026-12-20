@@ -96,6 +96,8 @@ class ProfileTests(unittest.TestCase):
         for view in ('heat', 'cluster', 'atlas'):
             with self.subTest(view=view), self.assertRaisesRegex(ValueError, 'six'):
                 pm.render(DEMO, 'Bad', view, palette=endpoints, strict_colors=True)
+            with self.subTest(view=view), self.assertRaisesRegex(ValueError, 'allow-tints'):
+                pm.render(DEMO, 'Bad', view, palette=endpoints)
         with self.assertRaisesRegex(ValueError, 'six'):
             pm.render(DEMO, 'Bad', palette=endpoints+',#BFDFD2')
         self.assertFalse(Path('lab-notebook').exists())
@@ -121,7 +123,7 @@ class ProfileTests(unittest.TestCase):
         rules = self.render_demo('bars', color_map=key, strict_colors=True)
         self.assertEqual(rules['inks'], [inks[0], inks[-1]])
         key.write_text(json.dumps(dict(colors={'positive':inks[-1], 'negative':inks[0]})), 'utf8')
-        rules = self.render_demo('heat', color_map=key)
+        rules = self.render_demo('heat', color_map=key, allow_tints=True)
         self.assertEqual(rules['inks'][::5], [inks[0], inks[-1]])
 
     def test_signed_tints_text_and_provenance(self):
@@ -132,7 +134,7 @@ class ProfileTests(unittest.TestCase):
                          [*inks[:3],pm.WHITE,*inks[3:]])
         for view in ('heat', 'cluster'):
             with self.subTest(view=view):
-                rules = self.render_demo(view, 'detail', palette='#3E608D,#8D2F25')
+                rules = self.render_demo(view, 'detail', palette='#3E608D,#8D2F25', allow_tints=True)
                 audit = json.loads(Path(f'lab-notebook/{view}-detail-matrix.json').read_text('utf8'))
                 self.assertEqual(audit['palette'], '#3E608D,#8D2F25')
                 self.assertEqual(audit['inks'], inks)
@@ -150,7 +152,7 @@ class ProfileTests(unittest.TestCase):
                 self.assertFalse(check(Path(f'figures/{view}-detail.svg'), rules)['ok'])
 
     def test_signed_atlas_cross_panel_color_and_geometry(self):
-        rules = self.render_demo('atlas', focus='A09', palette='#3E608D,#8D2F25')
+        rules = self.render_demo('atlas', focus='A09', palette='#3E608D,#8D2F25', allow_tints=True)
         original = self.render_demo('atlas', focus='A09')
         self.assertEqual(original['inks'], pm.signed_scale(None)[1])
         def geometry(spec):
@@ -184,7 +186,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_heat_readings_without_ranking_or_sidebars(self):
         matrix = pm.read_matrix(DEMO)
-        rules = self.render_demo('heat', annotations='none', palette='#3E608D,#8D2F25')
+        rules = self.render_demo('heat', annotations='none', palette='#3E608D,#8D2F25', allow_tints=True)
         marks = rules['bindings']
         for key in ('item0_item1_summary', 'item0_item1_read-0', 'item0_item0_lowest',
                     'item0_item1_min', 'item0_item0_minus-key'):

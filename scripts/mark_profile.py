@@ -439,6 +439,18 @@ def profile(pdf_path):
                   (len(rows) >= 3 and _membership([r.flip() for r in rows],
                      [p.flip() for p in marks], [s.flip() for s in h])))
     intervals, centers = _intervals(h, v, marks, bars, boxes, density, short)
+    # A keyed step plot may have a vertical legend of short equal-length
+    # strokes, each with a single marker at its centre. Capped limits, varied
+    # intervals and rows within a step frame still count as interval evidence.
+    if steps and intervals and len(intervals) == len(centers):
+        span = {(r.x0,r.x1) for r in intervals}
+        beside = all(any((r.x0 > s.x1 or r.x1 < s.x0) and s.y0 <= r.y <= s.y1
+                         for s in steps) for r in intervals)
+        if (len(span)==1 and beside and all(r.w <= short*.15 for r in intervals)
+                and all(any(abs(p.x-r.x)<.3 and abs(p.y-r.y)<.35 for p in centers) for r in intervals)
+                and not any(abs(cap.y-r.y)<.35 and min(abs(cap.x-end) for end in (r.x0,r.x1))<.3
+                            for cap in v for r in intervals)):
+            intervals, centers = set(), set()
     if membership:
         # A connector through an empty membership dot can resemble a forest row.
         intervals, centers = set(), set()

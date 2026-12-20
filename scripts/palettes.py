@@ -126,7 +126,7 @@ def _gaps(inks, lines=False, flow=False, cvd=False, levels=None, *, grayscale=Tr
     if levels is not None and (not levels or len(set(levels)) != len(levels)
                                or any(v not in (25, 40, 60, 80, 100) for v in levels)):
         raise ValueError('Check the actual fill strengths, using distinct percentages: 100, 80, 60, 40, 25')
-    strengths = levels or ([100] if lines else [100, 80, 60])
+    strengths = levels or [100]
     rgb = np.array([(rgb*p+255*(100-p)+50)//100 for p in strengths], dtype=np.uint8)
     # The no-option rendering path also runs in portable subsets without proof_colors.py.
     views = [rgb]
@@ -201,7 +201,7 @@ def _separation(inks, role, cvd):
         from itertools import combinations
         rgb = [bytes.fromhex(h[1:]) for h in inks]
         return min(max(abs(a-b) for a,b in zip(u,v)) for u,v in combinations(rgb,2))
-    gaps = _gaps(inks, flow=role=='flow', cvd=cvd, levels=[100,60] if role=='flow' else [100],
+    gaps = _gaps(inks, flow=role=='flow', cvd=cvd, levels=[100],
                  grayscale=False)
     return min(int(gaps[i,j]) for i in range(len(inks)) for j in range(i))
 
@@ -330,18 +330,20 @@ def _signed_draft(available):
     return max(options)[1] if options else None
 
 
-def signed_scale(palette, strict=False, bars=False, *, allow_mix=False):
+def signed_scale(palette, strict=False, bars=False, *, allow_mix=False, allow_tints=False):
     """Negative-to-positive bins, white zero handled separately. Never interpolate across zero."""
     explicit = palette is not None and palette not in palettes
     candidates = pool(palette) if explicit else []
     if explicit and len(candidates) not in (2,6):
         raise ValueError('Supply two endpoints or six signed bins in negative-to-positive order')
-    if len(candidates)==6 or (strict and not bars and not explicit):
+    if allow_tints and (strict or bars or len(candidates) != 2):
+        raise ValueError('--allow-tints requires two explicit signed endpoints without --strict-colors')
+    if len(candidates)==6 or (not bars and not explicit):
         if not candidates:
             pool_inks = pool(palette) if palette is not None else sorted(SOURCES)
             if len(pool_inks)<6:
                 raise ValueError('Strict signed bins need six distinct originals')
-            if palette is None and not allow_mix:
+            if palette is not None or not allow_mix:
                 candidates = _signed_draft(pool_inks)
             if not candidates:
                 selected = _six_by_lightness(pool_inks)
@@ -354,8 +356,8 @@ def signed_scale(palette, strict=False, bars=False, *, allow_mix=False):
     key, (negative,positive) = resolve(palette,2,role='signed',allow_mix=allow_mix)
     if bars:
         return key, [negative,positive], {}
-    if strict:
-        raise ValueError('Strict signed bins need six original HEX values instead of two endpoints')
+    if not allow_tints:
+        raise ValueError('Use six original HEX values for signed bins, or explicitly request --allow-tints for two endpoints')
     spec = dict(palette=key)
     return key, [negative,tint(spec,negative,60),tint(spec,negative,25),
                  tint(spec,positive,25),tint(spec,positive,60),positive], spec['tints']
@@ -397,8 +399,13 @@ def propose(card, labels, cvd=False, flow=False, *, lines=False, targets=None, a
         allowed = pool(card) if card is not None else sorted(SOURCES)
         if len(allowed)<n:
             raise ValueError('Insufficient source colours')
+        originals = {h.upper() for h in targets if h.upper() in SOURCES}
+        if not originals.issubset(allowed):
+            raise ValueError('Exact reference HEX outside this card. Check the chosen card or specify role colours directly')
         if lines:
             allowed = [h for h in allowed if 1.05/(luminance(h)+.05)>=3]
+            if not originals.issubset(allowed):
+                raise ValueError('Exact reference ink lacks line contrast on white. Use outlined marks or dark casings')
             if len(allowed)<n:
                 raise ValueError('Insufficient contrast on white')
         def lab(values):
@@ -456,7 +463,7 @@ if __name__ == '__main__':
     cli.add_argument('--labels', nargs='+')
     cli.add_argument('--out', type=Path)
     cli.add_argument('--levels', nargs='+', type=int, choices=(100,80,60,40,25),
-                     help='Screen actual ink percentages on paper, e.g. 100 40 for points with light fills')
+                     help='Screen actual ink percentages on paper (default 100). Supply other levels only for intentional tints')
     cli.add_argument('--cvd', action='store_true', help='Screen two simulated views (requires colorspacious)')
     args = cli.parse_args()
     if args.list:

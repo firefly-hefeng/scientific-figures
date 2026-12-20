@@ -142,8 +142,7 @@ make_swarm <- function(data, unit, card, opts) {
   d$x <- swarm$x + shift[d$i]
   key$box_left <- key$i + .21 + shift
   key$box_right <- key$i + .36 + shift
-  key$box <- if (isTRUE(opts$strict)) key$fill else
-    vapply(key$fill, function(ink) opts$tint(ink, 40), character(1))
+  key$box <- key$fill
   key$median_ink <- figure_foreground(key$box)
   p <- canvas +
     ggplot2::geom_point(data = d, ggplot2::aes(x, value, fill = fill),

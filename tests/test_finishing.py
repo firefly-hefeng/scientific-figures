@@ -13,7 +13,7 @@ import pymupdf as pdf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from style_guard import check, paint_only_digest
 from layout_guard import screen
-from proof_colors import render, simulate
+from proof_colors import render, simulate, vector_inks
 
 SVG = b"""<svg viewBox="0 0 60 70" xmlns="http://www.w3.org/2000/svg">
  <g id="band"><path style="fill:#257d8b;stroke:black;stroke-width:0.5;stroke-dasharray:2.1,1.68"
@@ -27,6 +27,73 @@ SPEC = dict(palette='Estuary', labels={'a': 1}, numbers=0,
 
 
 class Finishing(unittest.TestCase):
+    def test_vector_inks_include_hollow_symbols_and_separate_text(self):
+        with tempfile.TemporaryDirectory() as directory, pdf.open() as doc:
+            p = doc.new_page(width=200, height=100)
+            p.draw_rect((5, 5, 20, 20), color=(1, 0, 0), fill=(.5, .25, .75), fill_opacity=.5)
+            p.draw_circle((50, 15), 10, color=(0, 0, 1), fill=None)
+            p.draw_line((20, 42), (128, 42), color=(.5, .5, .5))
+            p.draw_line((20, 45), (128, 45), color=(.2, .4, .6), stroke_opacity=.5)
+            p.insert_text((20, 70), 'open', color=(0, 1, 0), render_mode=1)
+            p.insert_text((70, 70), 'label', color=(.2, .8, 1), fill_opacity=.5)
+            p.insert_text((120, 70), 'hide', color=(1, 0, 1), render_mode=3)
+            p.insert_text((120, 90), '   ', color=(0, 1, 1))
+            p.set_rotation(270)
+            source = Path(directory)/'inks.pdf'
+            doc.save(source)
+            original = source.read_bytes()
+            result = vector_inks(source)
+            self.assertEqual(result['fills'], ['#8040BF'])
+            self.assertEqual(result['strokes'], ['#0000FF', '#336699', '#808080', '#FF0000'])
+            self.assertEqual(result['inks'], sorted(result['fills'] + result['strokes']))
+            self.assertEqual(result['translucent'], ['#336699', '#8040BF'])
+            self.assertEqual(result['text_inks'], ['#00FF00', '#33CCFF'])
+            self.assertEqual(result['translucent_text'], ['#33CCFF'])
+            self.assertNotIn('pixel_counts', result)
+            proof = vector_inks(source, pixel_dpi=300)
+            self.assertEqual(proof['inks'], result['inks'])
+            self.assertGreater(proof['pixel_counts']['#0000FF'], 0)
+            self.assertIn('#8040BF', proof['unconfirmed'])
+            self.assertEqual(proof, json.loads(json.dumps(proof)))
+            self.assertEqual(original, source.read_bytes())
+
+    def test_vector_inks_nested_clips_singletons_and_overpainting(self):
+        with tempfile.TemporaryDirectory() as directory, pdf.open() as doc, pdf.open() as plate:
+            inner = doc.new_page(width=170, height=110)
+            # A round cap at zero length paints a dot. Butt and square caps paint nothing.
+            for x, cap, rgb in [(7, 0, (1, 0, 1)), (15, 2, (1, 0, 0)), (24, 1, (0, 1, 0))]:
+                inner.draw_line((x, 14), (x, 14), color=rgb, lineCap=cap, width=4)
+            inner.draw_line((36, 20), (80, 20), color=(0, 0, 1))
+            inner.draw_polyline([(5, 10), (22, 25), (39, 40)], color=None, fill=(.4, .2, .2))
+            inner.draw_rect((120, 30, 140, 60), color=None, fill=(.3, .2, .1))
+            inner.draw_rect((20, 70, 38, 90), color=(1, 0, 0), fill=(0, 0, 1),
+                            stroke_opacity=0, fill_opacity=0)
+            p = plate.new_page(width=260, height=180)
+            p.show_pdf_page(pdf.Rect(10, 10, 130, 130), doc, 0, clip=pdf.Rect(0, 0, 100, 100))
+            p.draw_rect((30, 30, 60, 40), color=None, fill=(1, 1, 0))
+            p.draw_rect((29, 29, 61, 41), color=None, fill=(1, 1, 1))
+            p.draw_rect((152, 38, 192, 90), color=None, fill=(.11, .33, .66))
+            p.draw_rect((300, 5, 310, 20), color=None, fill=(.99, .55, .66))
+            p.set_rotation(90)
+            source = Path(directory)/'nested.pdf'
+            plate.save(source)
+            proof = vector_inks(source, pixel_dpi=300)
+            self.assertEqual(proof['inks'], ['#0000FF', '#00FF00', '#1C54A8', '#FFFF00'])
+            self.assertGreater(proof['pixel_counts']['#00FF00'], 0)
+            self.assertIn('#FFFF00', proof['unconfirmed'])
+
+    def test_vector_inks_validate_proof_request_and_input(self):
+        with tempfile.TemporaryDirectory() as directory, pdf.open() as doc:
+            doc.new_page()
+            doc.new_page()
+            source = Path(directory)/'two.pdf'
+            doc.save(source)
+            with self.assertRaisesRegex(ValueError, 'single-page'):
+                vector_inks(source)
+            for invalid in (True, 10, 601, 120.5):
+                with self.assertRaisesRegex(ValueError, 'dpi'):
+                    vector_inks(source, pixel_dpi=invalid)
+
     def test_same_card_wrong_ink_or_width(self):
         self.assertEqual(check(SVG, SPEC)['appearance_verified'], 2)
         legacy = {k: v for k, v in SPEC.items() if k != 'appearance'}

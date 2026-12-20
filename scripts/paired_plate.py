@@ -248,7 +248,7 @@ def differences(d, rows):
     return dict(bandwidth=bw,quartiles=[q1,med,q3])
 
 
-def render(source,name,palette=None):
+def render(source,name,palette=None,*,allow_tints=False):
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,39}',name):
         raise ValueError('Invalid output stem')
     rows=read_pairs(source)
@@ -259,7 +259,7 @@ def render(source,name,palette=None):
     signs=[sum(v>0 for *_,v in rows),sum(v<0 for *_,v in rows)]
     if signs != [9,14] or rows[11][3] <= -37:
         raise ValueError("Move the inset keys before changing the 9 / 14 / 1 split or extending bars under them.")
-    key, inks, tints = signed_scale(palette)
+    key, inks, tints = signed_scale(palette, allow_tints=allow_tints)
     rules=dict(palette=key,inks=inks,tints=tints,labels=Counter('abcd'),numbers=0,numeric_values=[],bindings={},appearance={},images=[])
     a,b,c,d=[Marks(k,rules) for k in range(4)]
     waterfall(a,rows)
@@ -283,5 +283,6 @@ if __name__=='__main__':
     cli.add_argument('csv',type=Path)
     cli.add_argument('--name',default='B04')
     cli.add_argument('--palette',help='Two endpoints or six original inks, from negative to positive')
+    cli.add_argument('--allow-tints', action='store_true', help='Derive signed bins only from two explicit endpoints')
     args=cli.parse_args()
-    print(render(args.csv,args.name,args.palette)['bindings_verified'],'verified')
+    print(render(args.csv,args.name,args.palette,allow_tints=args.allow_tints)['bindings_verified'],'verified')

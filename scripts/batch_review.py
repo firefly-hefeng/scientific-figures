@@ -13,7 +13,8 @@ import xml.etree.ElementTree as ET
 import pymupdf as pdf
 import series_review as series
 from layout_guard import length, print_check, PT
-from palettes import palettes, paper_mix
+from palettes import SOURCES, palettes, paper_mix
+from proof_colors import vector_inks
 from style_guard import tag, _vertices, _offset
 
 
@@ -25,7 +26,7 @@ def local_library(path=None):
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 65536:
         raise ValueError('Expected a small regular local-library.json')
     data = series._load(path)
-    if (not isinstance(data,dict) or set(data) != {'directory','plates'}
+    if (not isinstance(data,dict) or not {'directory','plates'} <= set(data) <= {'directory','plates','swatches'}
             or not isinstance(data['directory'],str) or not data['directory'].strip()
             or not isinstance(data['plates'],dict) or not 1 <= len(data['plates']) <= 64):
         raise ValueError('Local library needs a directory and 1–64 plate descriptions')
@@ -35,15 +36,104 @@ def local_library(path=None):
                 or Path(name).suffix.lower() not in {'.jpg','.jpeg','.png','.pdf'}
                 or not isinstance(note,str) or not note.strip() or not note.isprintable() or len(note)>300):
             raise ValueError('Use relative image names and short, single-line visual descriptions')
+    cards = data.get('swatches', {})
+    if not isinstance(cards,dict) or not cards.keys() <= data['plates'].keys():
+        raise ValueError('Reference cards must name indexed plates')
+    known = {}
+    for name, item in cards.items():
+        if (not isinstance(item,dict) or set(item) != {'card','sha256'}
+                or not isinstance(item['card'], str) or item['card'] not in palettes
+                or not isinstance(item['sha256'],str) or not re.fullmatch('[0-9a-f]{64}',item['sha256'])
+                or known.setdefault(item['sha256'],item['card']) != item['card']):
+            raise ValueError('Use one known card and SHA256 per marked reference')
     return data
+
+
+def identify_reference(reference, library):
+    """A copied or renamed plate retains its card. A same-name replacement does not."""
+    cards = (library or {}).get('swatches', {})
+    match = next((item for item in cards.values() if item['sha256'] == reference['sha256']), None)
+    if match:
+        return dict(reference,card=match['card'])
+    return dict(reference)
+
+
+def plan_reference(path, library, design):
+    if path:
+        path = Path(path)
+        if path.suffix.lower() not in ('.png','.jpg','.jpeg','.pdf') or not path.is_file():
+            raise ValueError('Choose a local PNG, JPEG or PDF for --reference')
+        return identify_reference(dict(file=path.name,sha256=sha256(path.read_bytes()).hexdigest()),library)
+    # Older prompts may cite a unique printed plate without passing the file until review.
+    note = design.get('color',{}).get('reference','')
+    hits = [dict(file=Path(k).name,**v) for k,v in (library or {}).get('swatches',{}).items()
+            if Path(k).name in note]
+    return hits[0] if len(hits)==1 else None
+
+
+def reference_scope(choice, bound, library):
+    """Do not treat a bundled chart or a previous draft as a verified external palette."""
+    if not choice or not (library or {}).get('swatches') or choice.get('exception'):
+        return []
+    if not bound:
+        return ['Pass the marked colour original via --reference. If unavailable, explain color.exception']
+    if bound.get('card'):
+        return []
+    if bound['file'].lower() in {'palettes.png','chart-gallery.png','plate-gallery.png'}:
+        return ['A bundled overview is not a colour reference. Choose the applicable original or explain color.exception']
+    if not choice.get('card'):
+        return ['No indexed card. Check the original, declare its printed color.card or explain color.exception']
+    return []
+
+
+def compare_reference(plan, reference, record):
+    choice = plan['design'].get('color', {})
+    locked = plan.get('reference', {})
+    issues = reference_scope(choice,reference,local_library())
+    if locked and locked['sha256'] != (reference or {}).get('sha256'):
+        issues.append('Supply the same --reference file used for the plan')
+    if choice.get('card') and not reference and not choice.get('exception'):
+        issues.append('Supply --reference to compare the declared color.card')
+    card = (reference or {}).get('card') or locked.get('card')
+    check = series.reference_colors(choice,card)
+    check['issues'].extend(issues)
+    check['basis'] = 'indexed' if card else 'declared' if choice.get('card') else 'unverified'
+    check['plan_matches'] = check.pop('matches')
+    pdf_colors = record.get('pdf_colors',{})
+    planned = {c.upper() for c in choice.get('colors',{}).values()}
+    for key,inks in [('svg',record.get('inks',[])), ('pdf',pdf_colors.get('inks',[]))]:
+        colours = series.ink_report(planned,inks)
+        outside = sorted(set(colours['originals'])-set(palettes[check['card']])) if check['card'] else None
+        check[key] = dict(colours, outside=outside)
+        # A justified exception remains visible as a difference. Text, photos
+        # and invisible antialiasing pixels do not establish a data ink.
+        exact = (not outside and not colours['missing'] and not colours['unexpected']
+                 and not colours['tints'] and not (key=='pdf' and pdf_colors.get('translucent')))
+        check[key]['matches'] = exact if planned and check['card'] else None
+    if record.get('svg_opacity'):
+        check['svg']['matches'] = False
+        check['issues'].append('Check SVG transparency and restore opaque marks: '+str(record['svg_opacity']))
+    check['unconfirmed'] = pdf_colors.get('unconfirmed')
+    check['verified_originals'] = bool(check['basis']=='indexed' and not check['issues']
+        and check['unconfirmed']==[]
+        and check['plan_matches'] and check['pdf']['matches'] and check['svg']['matches'])
+    return check
 
 
 def reference_hint(view, library):
     if library:
-        view['local_library'] = library
-        view['reference_check'] = ('When permitted, open a relevant original from local_library before choosing a chart. '
+        view['local_library'] = dict(library)
+        if 'swatches' in library:
+            view['local_library']['swatches'] = {
+                name: dict(card=spec['card'], originals=palettes[spec['card']])
+                for name,spec in library['swatches'].items()}
+        view['reference_check'] = ('The authorized library is a visual resource, separate from research projects. '
+            'Respect explicit read restrictions. A write-only restriction on other directories does not restrict reading references. '
+            'When permitted, open a relevant original from local_library before choosing a chart. '
             'Use prior manuscript artwork for continuity. Inspect the actual linked panels, '
-            'not just the index. Include --reference on review. Respect any user restrictions.')
+            'not just the index. Use the printed card and exact originals for all data fills. '
+            'If a layout lacks labels, select a marked colour reference separately. '
+            'Pass the colour plate via --reference in both --plan and review. Respect user restrictions.')
     return view
 
 
@@ -99,6 +189,10 @@ def bounds(root, spec):
     return (vx+l*vw/w, vy+t*vh/h, vx+r*vw/w, vy+b*vh/h)
 
 
+_NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?'
+_MOVE_ONLY = re.compile(rf'\s*[Mm]\s*{_NUMBER}(?:\s*,\s*|\s+){_NUMBER}\s*')
+
+
 def inspect_svg(path, checks=()):
     raw = path.read_bytes()
     if re.search(br'<!ENTITY|<\?xml-stylesheet', raw, re.I):
@@ -107,7 +201,7 @@ def inspect_svg(path, checks=()):
     if tag(root) != 'svg':
         raise ValueError('expected SVG')
     parents = {child: p for p in root.iter() for child in p}
-    ids, inks = {}, set()
+    ids, inks, opacity = {}, set(), set()
     errors, verified = [], []
     for node in root.iter():
         key = node.get('id')
@@ -115,6 +209,14 @@ def inspect_svg(path, checks=()):
             if key in ids:
                 errors.append(f'duplicate ID {key}')
             ids[key] = node
+        # Matplotlib emits isolated moveto paths with a cycle colour for some markers.
+        if tag(node)=='path' and _MOVE_ONLY.fullmatch(node.get('d','')):
+            continue
+        for prop in ('opacity', 'fill-opacity', 'stroke-opacity'):
+            if prop in node.attrib:
+                opacity.add(node.attrib[prop].strip())
+        opacity.update(s.strip() for s in re.findall(
+            r'(?:^|;)\s*(?:fill-|stroke-)?opacity\s*:\s*([^;]+)',node.get('style',''),re.I))
         for attr in ('style', 'fill', 'stroke'):
             inks.update(re.findall(r'#[0-9A-F]{6}\b', node.get(attr, '').upper()))
     inks -= {'#FFFFFF', '#000000'}
@@ -164,7 +266,8 @@ def inspect_svg(path, checks=()):
                     errors.append(f'{ident}: outside declared panel rectangle')
             except ValueError as e:
                 errors.append(f'{ident}: {e}')
-    return dict(svg_sha256=sha256(raw).hexdigest(), inks=sorted(inks),
+    alpha = sorted(v for v in opacity if not re.fullmatch(r'(?:1(?:\.0*)?|100%)',v))
+    return dict(svg_sha256=sha256(raw).hexdigest(), inks=sorted(inks), svg_opacity=alpha,
                 palette=cards[0] if len(cards) == 1 else None, interval_sets=intervals,
                 checks=verified, errors=errors)
 
@@ -295,6 +398,16 @@ def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None, reference
         result.update(id=uid, svg=row['svg'], family=row.get('family'), question=row.get('question'))
         if art.is_file():
             result['geometry'] = series.inspect(result, art)
+            dpi = None
+            if single:
+                with pdf.open(art) as doc:
+                    area = doc[0].rect.get_area()
+                    if area > 0 and area < 24_000_000*4:
+                        dpi = min(300, int(72*math.sqrt(24_000_000/area)))
+            result['pdf_colors'] = vector_inks(art,pixel_dpi=dpi)
+            if result['pdf_colors'].get('unconfirmed'):
+                result['print']['review'].append('No solid pixels for some PDF inks. Check occlusion and line weight: '
+                                                 + str(result['pdf_colors']['unconfirmed']))
         entries.append((result, art))
     records = [r for r, _ in entries]
     other = None
@@ -317,7 +430,9 @@ def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None, reference
                   checked_rules=sum(len(r['checks']) for r in records), figures=records,
                   prompts=repeats(records), sheets=sheets(entries, out))
     if reference is not None:
-        report['reference'] = reference_proof(reference,entries[0][1],out)
+        report['reference'] = identify_reference(reference_proof(reference,entries[0][1],out),local_library())
+        if report['reference'].get('card'):
+            report['reference']['swatches'] = palettes[report['reference']['card']]
     def save():
         with (out/'review.json').open('x', encoding='utf8') as f:
             json.dump(report, f, ensure_ascii=False, indent=2)
@@ -327,6 +442,14 @@ def review(source, out, *, print_width_mm=None, min_pt=8., fonts=None, reference
         with series.journal(journal or series.DEFAULT) as book:
             decision = series.decide(book, frozen, records[0], other,
                                      reason=reason, keep=keep, select=select)
+            ref = report.get('reference')
+            check = compare_reference(frozen,ref,records[0])
+            decision['color_review']['reference'] = check
+            decision['errors'].extend(e for e in check['issues'] if e not in decision['errors'])
+            if decision['errors'] and check['verified_originals']:
+                check['verified_originals'] = False
+            if ref:
+                decision['reference'] = {k:ref[k] for k in ('file','sha256','card') if k in ref}
             if other and (other['errors'] or not other['print']['ok']):
                 decision['errors'].append('The alternative failed content or print checks')
             if decision['errors']:
@@ -358,7 +481,7 @@ if __name__ == '__main__':
     cli.add_argument('--prior', type=Path, help='Directory containing previous final pairs for --consider or --plan')
     cli.add_argument('--series', type=Path, help='Project journal (default lab-notebook/figure-series.json)')
     cli.add_argument('--design', type=Path, help='Saved plan.json for a single finished SVG')
-    cli.add_argument('--reference', type=Path, help='Place a local reference next to one rendered figure for review')
+    cli.add_argument('--reference', type=Path, help='Bind the colour reference in --plan and compare it to the final pair on review')
     cli.add_argument('--alternative', type=Path, help='Other rendered SVG/PDF pair for comparison')
     cli.add_argument('--select', choices=['primary','alternative'], default='primary',
                      help='Which planned design the positional final SVG represents')
@@ -382,11 +505,21 @@ if __name__ == '__main__':
         if not args.out:
             cli.error('--out is required for planning or review')
         if args.plan:
-            if any((args.source, args.design, args.reference, args.alternative, args.reason, args.keep, args.standalone,
+            if any((args.source, args.design, args.alternative, args.reason, args.keep, args.standalone,
                     args.select != 'primary')):
                 cli.error('Use --plan separately, before drawing')
             library = local_library()
-            decision = series.prepare(args.plan, args.out, args.series, args.prior)
+            request = series._load(args.plan)
+            series.validate(request)
+            bound = plan_reference(args.reference,library,request)
+            scope = reference_scope(request.get('color'),bound,library)
+            if scope:
+                cli.error(scope[0])
+            decision = series.prepare(args.plan, args.out, args.series, args.prior, reference=bound)
+            if bound and bound.get('card'):
+                print('Original reference card:',bound['card'],palettes[bound['card']])
+            if decision['color_context']['recent_cool_warm_pairs']:
+                print('Recent pairs:', decision['color_context'])
             if library:
                 reference = decision['design'].get('color',{}).get('reference','')
                 if not any(Path(k).name in reference for k in library['plates']):
@@ -406,7 +539,7 @@ if __name__ == '__main__':
             print('Compare a rendered alternative or justify reuse.' if decision['signals']
                   else 'Recheck the actual geometry after drawing.')
             print('Saved', args.out/'plan.json')
-            raise SystemExit(0)
+            raise SystemExit(1 if decision['color_issues'] else 0)
         if not args.source or args.prior:
             cli.error('Supply SVG, directory or manifest. Use --prior only with --plan')
         result = review(args.source, args.out, print_width_mm=args.print_width_mm,
@@ -422,6 +555,8 @@ if __name__ == '__main__':
     for plate in result['figures']:
         for error in plate['errors']:
             print(plate['id'], 'content:', error)
+        if 'pdf_colors' in plate:
+            print('Actual PDF inks:',plate['pdf_colors']['inks'])
         audit = plate['print']
         if audit['source_width_mm'] is not None:
             size = 'none' if audit['min_pt'] is None else f"{audit['min_pt']:g} pt"
@@ -438,6 +573,8 @@ if __name__ == '__main__':
         print('Series:', decision['status'], 'signals:', decision.get('signals', []))
         if 'primary' in decision:
             print('Main:', decision['primary'], 'Supporting:', decision['support'], 'Observed:', decision['observed'])
+        if 'color_review' in decision:
+            print('Reference colours:',decision['color_review']['reference'])
         manual = decision.get('color_review',{}).get('manual_names')
         if manual:
             print('Verify group-to-ink mapping manually (no matching export name):', manual)

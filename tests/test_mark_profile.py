@@ -175,6 +175,23 @@ class MarkProfileTests(unittest.TestCase):
             self.assertEqual(result['family'],'scatter')
             self.assertFalse(different(alone,result))
 
+    def test_step_legend_keeps_original_and_cased_lines_out_of_intervals(self):
+        for caps in (False, True):
+            fig = Figure(figsize=(5,4))
+            ax = fig.add_axes([.1,.1,.6,.8])
+            ax.step([0,1,2,3,4],[1,.85,.7,.65,.4],where='post', color='black', lw=2)
+            ax.step([0,1,2,3,4],[1,.85,.7,.65,.4],where='post', color='#92B4C8')
+            legend = fig.add_axes([.75,.1,.2,.8])
+            legend.set_axis_off()
+            legend.set(xlim=(0,1), ylim=(0,1))
+            for y in (.3,.6):
+                legend.errorbar(.5,y,xerr=.18,fmt='o',capsize=3 if caps else 0)
+            fig.savefig(self.file)
+            result=profile(self.file)
+            self.assertEqual(result['horizontal_intervals'],2 if caps else 0)
+            if not caps:
+                self.assertEqual(result['family'],'line')
+
     def test_step_paths_and_white_facet_backgrounds(self):
         fig = Figure(figsize=(5,4))
         for y in (.1,.25,.4):

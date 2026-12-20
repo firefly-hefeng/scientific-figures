@@ -14,7 +14,7 @@ from statistics import fmean, stdev
 
 import studio as S
 import layout_guard
-from palettes import foreground, group_colors, luminance, pool, resolve, signed_scale, signed_selection, tint
+from palettes import foreground, group_colors, luminance, pool, resolve, signed_scale, signed_selection
 from waterfall import Artwork, font_width, plain
 
 
@@ -273,24 +273,9 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
     if mapping:
         art.rules['color_key'] = mapping
     art.rules['inks'] = shades
-    context = {}
-    if mapping and 'highlight' in mapping and not categories_only:
-        others = [s for s in series if s != mapping['highlight']]
-        if len(others) > 1 and strict_colors:
-            raise ValueError('Several background series need different tints. Use a distinct --color-map with strict colours')
-        # Equal swatches would leave the legend ambiguous. Reuse the same levels in the key.
-        levels = {1: (60,), 2: (40, 80), 3: (25, 60, 100)}[len(others)]
-        context = dict(zip(others, levels))
-
-    def column_ink(ink, label):
-        if mapping and 'highlight' in mapping:
-            if label != mapping['highlight']:
-                part = context.get(label, 60)
-                return ink if part == 100 else tint(art.rules, ink, part)
-            return tint(art.rules, ink, 80) if raw and main else ink
-        if not main:
-            return ink
-        return tint(art.rules, ink, 40 if raw else 80)
+    if mapping and 'highlight' in mapping and len(series) > 2:
+        # A shared background ink cannot identify multiple series in the legend.
+        raise ValueError('For more than two series, use --color-map with distinct originals instead of --highlight')
 
     have_groups = bool(next(iter(blocks)))
     ticks = scale(data, symmetric=horizontal)
@@ -343,12 +328,11 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             art.text('sample-label', start+3.2, y, 'Sample', sample_width-4., ha='left')
             start += sample_width
         for i, label in enumerate(labels):
-            if main or context:
+            if main:
                 key_box = [(start, y-2.45), (start+4.6, y-2.45), (start+4.6, y+.45), (start, y+.45)]
-                key_fill = column_ink(shades[i], series[i])
-                art.shape('Legend', f'key-{i}', key_box, key_fill, stroke='none')
-                if raw and main:
-                    sample_ring(art, 'Legend', f'sample-key-{i}', start+2.3, y-1., shades[i], radius, key_fill)
+                art.shape('Legend', f'key-{i}', key_box, shades[i], stroke='none')
+                if raw:
+                    sample_ring(art, 'Legend', f'sample-key-{i}', start+2.3, y-1., shades[i], radius, shades[i])
             else:
                 art.box('Legend', f'key-{i}', start+2.3, 4.6, y-2.35, y+.3, shades[i])
             art.text(f'series-{i}', start+6., y, label, sizes[i]-8., ha='left')
@@ -475,8 +459,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
             ink = mapping['colors'][r['category']]
         else:
             ink = shades[j]
-        color = column_ink(ink, r['category'] if categories_only else r['series'])
-        r.update(key=key, center_mm=center, zero_mm=zero, end_mm=at, width_mm=thickness, fill=color)
+        r.update(key=key, center_mm=center, zero_mm=zero, end_mm=at, width_mm=thickness, fill=ink)
         if main and raw:
             r.update(n=len(r['points']), point_fill=ink)
         if raw and (main or radius != POINT_RADIUS):
@@ -493,7 +476,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
                     art.text(tag, middle, y, label, pitch-.6)
         if value != 0:
             a, b = center - thickness / 2, center + thickness / 2
-            art.shape('Columns', key, [xy(a,zero), xy(b,zero), xy(b,at), xy(a,at)], color, .50,
+            art.shape('Columns', key, [xy(a,zero), xy(b,zero), xy(b,at), xy(a,at)], ink, .50,
                       stroke='none' if main else '#000000')
             if abs(at-zero) < .55:
                 small.append(key)
@@ -513,7 +496,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
                 # A whisker may cross either end of the bar. Reverse only the covered segment.
                 bar_lo, bar_hi = sorted((at, zero))
                 inner_lo, inner_hi = max(bar_lo, min(lo,hi)), min(bar_hi, max(lo,hi))
-                contrast = foreground(color)
+                contrast = foreground(ink)
                 if contrast == '#FFFFFF' and inner_lo < inner_hi:
                     art.shape('Intervals', key+'-range-inside', [xy(center,inner_lo), xy(center,inner_hi)],
                               lw=pen, stroke=contrast)

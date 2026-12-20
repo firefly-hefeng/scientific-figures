@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pymupdf as pdf
 from mark_profile import different, profile
-from palettes import SOURCES, _unique_keys, paper_mix
+from palettes import SOURCES, _unique_keys, palettes, paper_mix
 
 # These are starting points, not a quota. Repeated intervals can be essential.
 TASKS = {
@@ -67,9 +67,11 @@ def _text(value):
 
 def validate_color(choice):
     required = {'reference', 'reason', 'colors'}
-    if (not isinstance(choice, dict) or not required <= choice.keys() <= required | {'change', 'export_names'}
+    if (not isinstance(choice, dict) or not required <= choice.keys() <= required | {'change', 'export_names', 'card', 'exception', 'tints'}
             or not all(_text(choice[k]) for k in choice.keys()-{'colors','export_names'})):
         raise ValueError('color needs reference, reason, colors and optionally a reason for change')
+    if choice.get('card') is not None and choice['card'] not in palettes:
+        raise ValueError('color.card must name the card printed on the reference')
     colors = choice['colors']
     if not isinstance(colors, dict) or not colors:
         raise ValueError('Supply source inks keyed by scientific role')
@@ -108,7 +110,55 @@ def color_review(design, *, exported=None):
     return dict(source_cards=cards, matched_names=matched, manual_names=manual)
 
 
-def check_color(records, design, actual=None, *, exported=None):
+def reference_colors(choice, card):
+    """Compare against printed swatches, not a sample of antialiased pixels."""
+    expected = card or choice.get('card')
+    observed = {ink.upper() for ink in choice.get('colors', {}).values()}
+    outside = sorted(observed - set(palettes[expected])) if expected else []
+    issues = []
+    if card and choice.get('card', card) != card:
+        issues.append(f'Use color.card={card} from the reference, not the output card')
+    if outside and not choice.get('exception'):
+        issues.append(f'Outside reference card {expected}: {outside}. Use its originals or explain color.exception')
+    return dict(card=expected, outside=outside, issues=issues,
+                matches=not outside if expected and observed else None)
+
+
+def color_pattern(colors):
+    """A soft reminder for repeated cool/warm pairs; never a recommendation or a quota."""
+    from colorsys import rgb_to_hsv
+    hues = []
+    for ink in set(colors):
+        h,s,_ = rgb_to_hsv(*(v/255 for v in bytes.fromhex(ink[1:])))
+        if s >= .16:
+            hues.append(h*360)
+    return (len(hues)==2 and any(165 <= h <= 245 for h in hues)
+            and any(h <= 45 or h >= 345 for h in hues))
+
+
+def color_context(records):
+    recent_pairs = []
+    for r in records[-WINDOW:]:
+        colors = r.get('color', {}).get('colors', {})
+        if color_pattern(colors.values()):
+            recent_pairs.append(dict(id=r['id'], roles=list(colors)))
+    return dict(recent_cool_warm_pairs=recent_pairs,
+                guidance='Retain group identity. For new roles read the reference panel before reusing a blue/orange pair. Compare another subset from that card, without rotating colours for variety.')
+
+
+def ink_report(sources, actual):
+    """Classify original, derived and unplanned colours independently on each master."""
+    used = set(actual)
+    # Structural grays do not authorize any shade of a categorical fill.
+    recipes = {paper_mix(SOURCES[c],c,p):[c,p] for c in sorted(sources) for p in (25,40,60,80)}
+    neutral = {'#BFBFBF','#999999','#666666','#333333'}  # 25/40/60/80% black on white
+    mixed = (used & recipes.keys()) - sources - neutral
+    return dict(originals=sorted(used & SOURCES.keys()), missing=sorted(sources-used),
+                tints={ink:recipes[ink] for ink in sorted(mixed)},
+                unexpected=sorted(used-sources-neutral-mixed))
+
+
+def check_color(records, design, actual=None, *, exported=None, medium='SVG'):
     previous = color_history(records)
     choice = design.get('color')
     if not choice:
@@ -117,7 +167,7 @@ def check_color(records, design, actual=None, *, exported=None):
             return ['Declare color.reference, color.reason and color.colors before registering a colour figure']
         return []
     planned = {label: ink.upper() for label,ink in choice['colors'].items()}
-    errors = []
+    errors = reference_colors(choice, None)['issues']
     for label, ink in planned.items():
         local = choice.get('export_names', {}).get(label,label)
         if exported and local in exported and exported[local] != ink:
@@ -125,14 +175,13 @@ def check_color(records, design, actual=None, *, exported=None):
         if label in previous and previous[label] != ink and not choice.get('change'):
             errors.append(f'Colour changed for {label}: {previous[label]} -> {ink}. Reuse it or explain color.change')
     if actual is not None:
-        sources = set(planned.values())
-        key = ','.join(sorted(sources))
-        permitted = {paper_mix(key,c,p) for c in sources | {'#000000'} for p in (25,40,60,80)}
-        unexpected = set(actual) - sources - permitted
-        if unexpected:
-            errors.append('Unplanned SVG inks: ' + ', '.join(sorted(unexpected)))
-        if not any(c in actual or any(paper_mix(key,c,p) in actual for p in (25,40,60,80)) for c in sources):
-            errors.append('None of the planned source inks or their paper tints appear in the SVG')
+        report = ink_report(set(planned.values()),actual)
+        if report['unexpected']:
+            errors.append(f'Unplanned {medium} inks: ' + ', '.join(report['unexpected']))
+        if report['missing']:
+            errors.append(f'Missing original {medium} inks: ' + ', '.join(report['missing']))
+        if report['tints'] and not choice.get('tints'):
+            errors.append(f"Unrequested {medium} tints: {list(report['tints'])}. Restore originals or document necessary secondary levels in color.tints")
     return errors
 
 
@@ -353,12 +402,12 @@ def consider(task, series=None, prior_dir=None):
     previous, skipped = _previous(series, prior_dir)
     records = _read_book(path)['records'] if path.exists() else []
     _merge(records, previous)
-    return dict(task=task, skipped=skipped, color_history=color_history(records),
+    return dict(task=task, skipped=skipped, color_history=color_history(records), color_context=color_context(records),
                 reference_check='Inspect the supplied or authorized local reference collection before bundled examples. Look for linked panels that preserve the relationship, not just a matching mark or colour.',
                 **planning(dict(task=task), recent(records, None)))
 
 
-def prepare(source, out, series=None, prior_dir=None):
+def prepare(source, out, series=None, prior_dir=None, *, reference=None):
     design = _load(source)
     validate(design)
     previous, skipped = _previous(series, prior_dir)
@@ -373,6 +422,11 @@ def prepare(source, out, series=None, prior_dir=None):
                       recent=history, signals=assess(design, history), **planning(design, history))
         result['color_history'] = color_history(book['records'])
         result['color_issues'] = check_color(book['records'], design)
+        result['color_context'] = color_context(history)
+        if reference:
+            result['reference'] = reference
+            issues = reference_colors(design.get('color', {}), reference.get('card'))['issues']
+            result['color_issues'].extend(e for e in issues if e not in result['color_issues'])
         result['source_cards'] = color_review(design)['source_cards']
         result['signature'] = _digest(result)
         out.mkdir(exist_ok=True, parents=True)
@@ -483,6 +537,18 @@ def decide(book, plan, record, alternative, *, reason=None, keep=None, select='p
     actual = record.get('inks', []) if 'color_history' in plan or 'color' in design else []
     errors = check_color(book['records'], design, actual,
                          exported=record.get('provenance', {}).get('colors'))
+    if 'pdf_colors' in record:
+        pdf_colors = record['pdf_colors']
+        extra = check_color(book['records'], design, pdf_colors['inks'], medium='PDF')
+        errors.extend(e for e in extra if e not in errors)
+        if pdf_colors['translucent'] or pdf_colors.get('translucent_text'):
+            errors.append('Transparent PDF marks or text alter the planned ink on paper')
+        requested = {ink.upper() for ink in design.get('color',{}).get('colors',{}).values()}
+        label_check = ink_report(requested,pdf_colors.get('text_inks', []))
+        if label_check['tints'] or label_check['unexpected']:
+            errors.append('Unplanned PDF text colours. Check label inks against the original swatches')
+        if ink_report(requested,actual)['tints'] != ink_report(requested,pdf_colors['inks'])['tints']:
+            errors.append('Derived inks differ between SVG and PDF')
     current = next((r['digest'] for r in book['records'] if r['id'] == uid), None)
     if current not in (plan.get('baseline'), record['svg_sha256']):
         errors.append('A newer revision exists for this ID. Re-plan against the current figure')
@@ -544,6 +610,10 @@ def register(book, decision, record):
     if 'color' in design:
         saved['color'] = design['color']
         saved['actual_inks'] = record['inks']
+        if 'pdf_colors' in record:
+            saved['pdf_inks'] = record['pdf_colors']['inks']
+        if decision.get('reference'):
+            saved['reference'] = decision['reference']
     if 'alternative' in decision:
         saved['other_digest'] = decision['alternative']['svg_sha256']
     # A revision replaces its logical figure. Replaying an unchanged figure preserves recency.

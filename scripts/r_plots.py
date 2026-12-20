@@ -119,14 +119,16 @@ def figure_id(name):
     return name
 
 
-def plot_colors(kind, rows, palette=None, color_map=None, strict=False):
+def plot_colors(kind, rows, palette=None, color_map=None, strict=False, *, allow_tints=False):
     """Freeze the actual colours in Python before passing the chart to R."""
     if kind == 'heatmap':
         palette, key = signed_selection(palette, color_map)
-        palette, scale, tints = signed_scale(palette, strict=strict)
+        palette, scale, tints = signed_scale(palette, strict=strict, allow_tints=allow_tints)
         return dict(palette=palette, card=pool(palette), scale=scale, tints=tints,
                     colors=key and key['colors'], key_sha256=key and key['sha256'])
 
+    if allow_tints:
+        raise ValueError('--allow-tints only applies to heatmap with two explicit endpoints')
     # Mirror first-seen order in R. In alluvial data this is row-major, across stages.
     if kind == 'upset':
         labels = ['single', 'shared']
@@ -180,7 +182,8 @@ def render(args, exe):
             or any(len(row) != len(rows[0]) for row in rows)
             or any(not s.isprintable() or s.strip() != s for row in rows for s in row)):
         raise ValueError('Use a rectangular UTF-8 CSV, unique headers and trimmed fields')
-    selection = plot_colors(kind, rows, args.palette, args.color_map, args.strict_colors)
+    selection = plot_colors(kind, rows, args.palette, args.color_map, args.strict_colors,
+                            allow_tints=args.allow_tints)
     module = 'r_distribution.R' if kind in ('ridge','swarm') else 'r_'+kind+'.R'
     cfg = dict(kind=kind, module=module, unit=args.unit, font=args.font, width=args.width,
                **selection, strict=args.strict_colors, bw=args.bw, step=args.step,
@@ -244,6 +247,7 @@ def main():
     parser.add_argument('--palette', help='Card name or ordered comma-separated built-in HEX colours')
     parser.add_argument('--color-map', type=Path)
     parser.add_argument('--strict-colors', action='store_true')
+    parser.add_argument('--allow-tints', action='store_true', help='Heatmap only: derive signed bins from two explicit endpoints')
     parser.add_argument('--width', type=float)
     parser.add_argument('--bw', type=float)
     parser.add_argument('--step', type=float)

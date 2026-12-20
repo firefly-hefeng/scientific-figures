@@ -24,7 +24,7 @@ make_alluvial <- function(data, unit, card, opts) {
     k <- length(states)
     if (k < 2L || k > 4L) stop("Use 2-4 states")
     colors <- unname(figure_colours(opts, states))
-    ribbons <- if (opts$strict) colors else vapply(colors, function(x) opts$tint(x, 60), "", USE.NAMES = FALSE)
+    ribbons <- colors
     ink <- figure_foreground(colors)
     code <- toupper(substr(states, 1L, 1L))
     if (anyDuplicated(code) || any(!grepl("^[A-Z]$", code))) code <- LETTERS[seq_len(k)]

@@ -148,7 +148,10 @@ class DistributionTests(unittest.TestCase):
                     self.assertEqual(detail[field], report[field])
                 strict = build(edition='main', strict_colors=True)[2]
                 self.assertEqual(main['bindings'], strict['bindings'])
-                self.assertTrue(main.get('tints'))
+                self.assertTrue(all(color=='#000000' for color,_ in main.get('tints',{}).values()))
+                for i, row in enumerate(report['groups']):
+                    if view != 'hist':
+                        self.assertEqual(main['appearance'][f'item0_item0_g{i}-shape']['fill'], row['color'])
                 self.assertFalse(strict.get('tints'))
                 allowed = set(pool(strict['palette'])) | {'#000000', '#FFFFFF', 'none'}
                 for mark in strict['appearance'].values():

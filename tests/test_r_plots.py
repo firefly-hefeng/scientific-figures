@@ -45,7 +45,9 @@ class ColorSelection(unittest.TestCase):
             key = Path(tmp) / 'project.json'
             key.write_text(json.dumps({'colors': {
                 'positive': '#257D8B', 'negative': '#4E1945', 'Context': '#DDDDDD'}}), 'utf8')
-            result = r_plots.plot_colors('heatmap', [], color_map=key)
+            with self.assertRaisesRegex(ValueError, 'allow-tints'):
+                r_plots.plot_colors('heatmap', [], color_map=key)
+            result = r_plots.plot_colors('heatmap', [], color_map=key, allow_tints=True)
             self.assertEqual(result['scale'][::5], ['#4E1945', '#257D8B'])
             with self.assertRaises(ValueError):
                 r_plots.plot_colors('upset', [], color_map=key)
@@ -128,6 +130,7 @@ class RPlots(unittest.TestCase):
     def test_heatmap_partial_profiles_and_zero(self):
         info = self.draw('heatmap', 'profile', 'Pearson r')
         self.assertEqual(info['partial'], ['A10', 'A17'])
+        self.assertFalse(self.plan['tints'])
         self.assertEqual(info['row_order'], info['row_tree']['order'] + info['partial'])
         original = {row['Assay']: row for row in self.rows}
         self.assertCountEqual(info['row_order'], original.keys())
@@ -142,8 +145,8 @@ class RPlots(unittest.TestCase):
     def test_heatmap_uses_python_signed_inks_and_tints(self):
         key = self.temp / 'signs.json'
         key.write_text('{"colors":{"positive":"#257D8B","negative":"#4E1945"}}', 'utf8')
-        info = self.draw('heatmap', 'profile', 'Pearson r', '--color-map', str(key))
-        _, inks, tints = signed_scale('#4E1945,#257D8B')
+        info = self.draw('heatmap', 'profile', 'Pearson r', '--color-map', str(key), '--allow-tints')
+        _, inks, tints = signed_scale('#4E1945,#257D8B', allow_tints=True)
         self.assertEqual(info['inks'], list(inks))
         self.assertEqual(self.plan['tints'], tints)
         self.assertEqual(self.plan['colors']['positive'], '#257D8B')
@@ -194,6 +197,7 @@ class RPlots(unittest.TestCase):
                               [(p['id'], p['value']) for p in info['points']])
         start = 0
         for group, line in zip(info['groups'], medians, strict=True):
+            self.assertEqual(group['box'], group['fill'])
             cloud = dots[start:start+group['n']]
             start += group['n']
             left = min(float(c.get('cx')) - float(c.get('r')) for c in cloud)
@@ -213,6 +217,7 @@ class RPlots(unittest.TestCase):
         key.write_text(json.dumps(dict(palette='Garnet', colors=colors)), 'utf8')
         info = self.draw('alluvial', 'composition_paths', 'Channels', '--color-map', str(key))
         self.assertEqual(dict(zip(info['states'], info['colors'])), colors)
+        self.assertEqual(info['ribbon_colors'], info['colors'])
         expected = Counter()
         for row in self.rows:
             expected[tuple(row[s] for s in info['stages'])] += int(row['count'])
@@ -223,6 +228,7 @@ class RPlots(unittest.TestCase):
         layout = info['layout_mm']
         sx, sy = [pt / mm for pt, mm in zip(self.plan['pt'], self.plan['requested_mm'])]
         for polygon, idx in zip(polygons, info['paths_in_paint_order']):
+            self.assertIn(colors[info['paths'][idx-1][0]], polygon.get('style'))
             points = [tuple(map(float, pair.split(','))) for pair in polygon.get('points').split()]
             target = expected[tuple(info['paths'][idx-1])] * layout['height_per_unit'] * sy
             for axis in layout['axes']:

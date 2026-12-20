@@ -123,6 +123,33 @@ class PaletteSelection(unittest.TestCase):
                         '--labels','X','Y','--out',str(out)],check=True)
         self.assertEqual(p.named_colors(out,['X','Y'])['colors'],{'X':'#257D8B','Y':'#58B6E9'})
 
+    def test_exact_reference_inks_never_silently_substituted(self):
+        with self.assertRaisesRegex(ValueError, 'contrast'):
+            p.propose(None, ['light'], targets=['#FFE9BE'], lines=True)
+        with self.assertRaisesRegex(ValueError, 'outside'):
+            p.propose('Canopy', ['cool','warm'], targets=['#92B4C8','#EEA599'])
+        self.assertEqual(p.propose('Porcelain',['cool','warm'],targets=['#92B4C8','#EEA599'])['colors'],
+                         {'cool':'#92B4C8','warm':'#EEA599'})
+
+    def test_signed_tints_only_for_explicit_endpoints(self):
+        for choice in [None, 'Estuary', 'Fluorite', 'Porcelain']:
+            _,scale,tints = p.signed_scale(choice)
+            self.assertEqual(len(set(scale)),6)
+            self.assertFalse(tints)
+            if choice:
+                self.assertEqual(set(scale),set(p.pool(choice)))
+            with self.assertRaises(ValueError):
+                p.signed_scale(choice,allow_tints=True)
+        endpoints = '#3E4F94,#ED8D5A'
+        with self.assertRaises(ValueError):
+            p.signed_scale(endpoints)
+        for opts in ({'strict':True}, {'bars':True}):
+            with self.assertRaises(ValueError):
+                p.signed_scale(endpoints,allow_tints=True,**opts)
+        _,scale,tints = p.signed_scale(endpoints,allow_tints=True)
+        self.assertEqual(scale[::5],endpoints.split(','))
+        self.assertEqual(set(scale[1:5]),set(tints))
+
     def test_strict_signed_ramps_prefer_one_card_unless_overridden(self):
         _,inks,tints=p.signed_scale(None,strict=True)
         self.assertEqual(len({p.SOURCES[h] for h in inks}),1)
@@ -187,7 +214,7 @@ class PaletteSelection(unittest.TestCase):
         changed['color']['change']='The author relabelled the cohort'
         self.assertFalse(series.check_color(prior,changed))
         self.assertTrue(series.check_color(prior,changed,['#DDDDDD']))
-        self.assertFalse(series.check_color(prior,changed,[p.paper_mix(self.inks[1],self.inks[1],40)]))
+        self.assertTrue(series.check_color(prior,changed,[p.paper_mix(self.inks[1],self.inks[1],40)]))
         self.assertTrue(series.check_color([],{},self.inks))
         for bad in ({},dict(original,colors={'A':'#123456'}),dict(original,reference='')):
             with self.assertRaises(ValueError):

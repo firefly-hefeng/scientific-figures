@@ -195,15 +195,15 @@ class BarTests(unittest.TestCase):
         data, _, _ = bars.read_bars(zero)
         self.assertGreater(bars.scale(data)[-1], 0)
 
-    def test_main_sorption_tints_geometry_and_variable_n(self):
+    def test_main_sorption_originals_geometry_and_variable_n(self):
         path = INPUTS/'sorption.csv'
         subprocess.run([sys.executable, '-B', str(SCRIPTS/'bars.py'), str(path), '--error', 'sd',
                         '--edition', 'main', '--width', '180', '--name', 'Sorb',
                         '--palette', '#257D8B,#ED8D5A', '--unit', 'Sorption (mg/g)'], check=True)
         info = self.audit('Sorb')
         rules = json.loads(Path('lab-notebook/rules/Sorb.json').read_text('utf8'))
-        self.assertEqual(info['tints'], {'#A8CBD1': ['#257D8B', 40], '#F8D1BD': ['#ED8D5A', 40]})
-        self.assertEqual(info['tints'], rules['tints'])
+        self.assertEqual(info['tints'], {})
+        self.assertEqual([r['fill'] for r in info['rows']], ['#257D8B','#ED8D5A'] * 4)
         self.assertEqual([r['n'] for r in info['rows']], [5, 4, 6, 5, 4, 6, 5, 5])
         self.assertEqual(len({r['point_radius_mm'] for r in info['rows']}), 1)
         for r in info['rows']:
@@ -212,13 +212,13 @@ class BarTests(unittest.TestCase):
             self.assertEqual(rules['appearance'][tag+'-rep-0']['fill'], r['point_fill'])
             self.assertEqual(rules['bindings']['item0_item1_'+r['key']+'-n']['text'], f"n={r['n']}")
             self.assertLess(r['width_mm'], 13)
-            self.assertEqual(info['tints'][r['fill']][0], r['point_fill'])
+            self.assertEqual(r['fill'], r['point_fill'])
             for i, p in enumerate(r['points']):
                 self.assertAlmostEqual(p['y_mm'], r['zero_mm']+(r['end_mm']-r['zero_mm'])*p['value']/r['value'])
                 for q in r['points'][:i]:
                     d = math.hypot(p['x_mm']-q['x_mm'], p['y_mm']-q['y_mm'])
                     self.assertGreaterEqual(d-2*r['point_radius_mm'], .599)
-        rules['tints']['#A8CBD1'][1] = 25
+        rules['tints'] = {'#A8CBD1': ['#257D8B', 25]}
         with self.assertRaisesRegex(ValueError, 'tint'):
             style_guard.check('figures/Sorb.svg', rules)
 
@@ -433,8 +433,12 @@ class BarTests(unittest.TestCase):
             propose("Garnet", labels, flow=True, lines=True)
 
     def test_highlight_legend_and_signed_value_ink(self):
-        bars.render(INPUTS/'bars_grouped.csv', 'Highlight', 'Yield (%)', edition='main',
-                    highlight='Batch B', palette='#DDDDDD,#3E608D')
+        with self.assertRaisesRegex(ValueError, 'color-map'):
+            bars.render(INPUTS/'bars_grouped.csv', 'Ambiguous', 'Yield (%)', edition='main',
+                        highlight='Batch B', palette='#DDDDDD,#3E608D')
+        key = Path('batches.json')
+        key.write_text(json.dumps(dict(colors={'Batch A':'#909291','Batch B':'#3E608D','Batch C':'#8CBF87'})), 'utf8')
+        bars.render(INPUTS/'bars_grouped.csv', 'Highlight', 'Yield (%)', edition='main', color_map=key)
         data = self.audit('Highlight')
         rules = json.loads(Path('lab-notebook/rules/Highlight.json').read_text('utf8'))
         fills = [rules['appearance'][f'item0_item0_key-{i}']['fill'] for i in range(3)]
@@ -445,7 +449,8 @@ class BarTests(unittest.TestCase):
                     palette='#9D9EA3,#E6B745', highlight='Rinsed')
         gold = self.audit('Gold')
         self.assertEqual({r['point_fill'] for r in gold['rows']}, {'#9D9EA3','#E6B745'})
-        self.assertIn(['#E6B745', 80], gold['tints'].values())
+        self.assertEqual(gold['tints'], {})
+        self.assertTrue(all(row['point_fill']==row['fill'] for row in gold['rows']))
         self.assertEqual(len({r['fill'] for r in gold['rows']}), 2)
         bars.render(INPUTS/'bars_signed.csv', 'Signed', 'Change', edition='main', horizontal=True,
                     palette='#3E608D,#8D2F25')

@@ -352,7 +352,7 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
         y = base-rise*curves[i]/peak
         points = [(x(t), v) for t, v in zip(grid, y)]
         if main:
-            density(a, key, points, base, color if side else tint(spec, color, 60))
+            density(a, key, points, base, color)
         else:
             a.path(key+'shape', [(left, base)]+points+[(right, base)], color, lw=.51)
         if side:

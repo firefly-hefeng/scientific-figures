@@ -14,15 +14,13 @@ from pathlib import Path, PureWindowsPath
 
 import studio as S
 from layout_guard import check
-from palettes import palettes
+from palettes import resolve
 from style_guard import NUMBER
 from waterfall import read_steps, font_width
 
 W, H = 180, 157
-MINT, SEA, ICE, SAND, GOLD, FIRE = palettes['Estuary']
 K, P = '#000000', '#FFFFFF'
 LABELS = 'Opening Heating Optics Dawn Solar Control Standby Backup Uplink Closing'.split()
-INKS = [SEA, FIRE, ICE, SEA, MINT, SAND, SAND, P, GOLD, SEA]
 
 
 def read_budget(path):
@@ -123,6 +121,7 @@ class Drawing:
 
 
 def station(a):
+    MINT, SEA, ICE, SAND, GOLD, FIRE = a.spec["inks"]
     s, b, e, t = a.shape, a.box, a.oval, a.text
     # Cut ice edge, with the upper surface behind the hardware.
     a.layer = 'Ice face'
@@ -321,11 +320,11 @@ def flow(a, rows):
             key = rows[i].label
             center = y+h/2
             if not j:
-                ribbon(key,15.3,y,33.8,pool_y,h,INKS[i])
+                ribbon(key,15.3,y,33.8,pool_y,h,a.spec['stages'][i])
                 a.text(13.8,center-1.25,key,key+'-label','right')
                 a.text(13.8,center+3.25,fmt(rows[i].value),key+'-value','right',S.LABEL,True)
             else:
-                ribbon(key,36.2,pool_y,54.6,y,h,INKS[i])
+                ribbon(key,36.2,pool_y,54.6,y,h,a.spec['stages'][i])
                 a.text(56.1,center+.94,key,key+'-label','left')
                 a.text(80.1,center+.94,fmt(abs(rows[i].value)),key+'-value','right',S.LABEL,True)
             y += h + gap
@@ -338,6 +337,7 @@ def flow(a, rows):
 
 
 def waterfall(a, rows):
+    MINT, SEA, ICE, SAND, GOLD, FIRE = a.spec["inks"]
     t,s,b = a.text,a.shape,a.box
     low, high = min(x.total for x in rows), max(x.total for x in rows)
     if low < -15 or high > 20:
@@ -368,10 +368,10 @@ def waterfall(a, rows):
             z = y(rows[i-1].total)
             s([(center(i-1)+5.6,z),(x-5.6,z)],None,.45,key=key+'-link')
         if row.value:
-            b(x-5.6,top,11.2,end-top,INKS[i],.46,key)
+            b(x-5.6,top,11.2,end-top,a.spec['stages'][i],.46,key)
             if abs(top-end) < .7:
                 d = 1 if row.value>0 else -1
-                s([(x-1,end-d*.7),(x+1,end-d*.7),(x,end-d*2.4)],INKS[i],key=key+'-direction')
+                s([(x-1,end-d*.7),(x+1,end-d*.7),(x,end-d*2.4)],a.spec['stages'][i],key=key+'-direction')
         else:
             s([(x-5.6,end),(x+5.6,end)],None,.56,key=key+'-zero')
             s([(x-1,end),(x,end-1),(x+1,end),(x,end+1)],P,key=key+'-diamond')
@@ -407,11 +407,14 @@ def waterfall(a, rows):
     t(151.2,43.2,fmt(rows[6].value,True),'standby-delta',size=S.READOUT,bold=True)
 
 
-def render(path,name):
+def render(path,name,palette=None):
     if not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]{0,55}',name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Use a plain file stem')
     rows = read_budget(path)
-    spec = dict(palette='Estuary',labels=Counter(),numbers=0,numeric_values=[],images=[],
+    key, inks = resolve(palette,6)
+    solar, margin, optics, control, uplink, heating = inks
+    stages = [margin, heating, optics, margin, solar, control, control, P, uplink, margin]
+    spec = dict(palette=key,inks=inks,stages=stages,labels=Counter(),numbers=0,numeric_values=[],images=[],
                 bindings={},appearance={})
     S.defaults()
     a = Drawing(spec,0,0,0,96,85)
@@ -440,8 +443,9 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('csv',type=Path)
     p.add_argument('--name',required=True)
+    p.add_argument('--palette',help='Solar, margin, optics, control, uplink, heating')
     args = p.parse_args()
     try:
-        render(args.csv,args.name)
+        render(args.csv,args.name,args.palette)
     except (OSError,csv.Error,ValueError) as error:
         p.error(str(error))

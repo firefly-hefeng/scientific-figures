@@ -15,6 +15,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import style_guard
 import venn
+from palettes import luminance, palettes
 
 
 @contextmanager
@@ -110,6 +111,9 @@ class Venn(unittest.TestCase):
             coords = path.get('d').split()
             self.assertAlmostEqual((float(coords[4])-float(coords[1]))*25.4/72, 22, places=5)
             rules = json.loads(Path('lab-notebook/rules/Three.json').read_bytes())
+            for i in range(3):
+                stroke = rules['appearance'][f'item0_item0_set-{i}']['stroke']
+                self.assertGreaterEqual(1.05/(.05+luminance(stroke)), 3)
             self.assertTrue(style_guard.check('figures/Three.svg', rules)['ok'])
             coords[4] = '0'
             path.set('d', ' '.join(coords))
@@ -126,7 +130,27 @@ class Venn(unittest.TestCase):
             b = Path('figures/Estuary.svg')
             self.assertEqual(style_guard.paint_only_digest(a), style_guard.paint_only_digest(b))
             rules = json.loads(Path('lab-notebook/rules/Canopy.json').read_bytes())
-            self.assertFalse(style_guard.check(a.read_bytes().replace(b'#4a5f7e', b'#94c6cd'), rules)['ok'])
+            rings = rules['appearance']
+            first, second = [rings[f'item0_item0_set-{i}']['stroke'].lower().encode() for i in (0, 1)]
+            self.assertFalse(style_guard.check(a.read_bytes().replace(first, second), rules)['ok'])
+
+    def test_choice_across_cards_and_reordered_subset(self):
+        with working_folder():
+            data = venn.read_members(source('id,A,B,C\nx,1,1,1\n'))
+            for card, pool in palettes.items():
+                with self.subTest(card=card):
+                    _, spec, _ = venn.plan(data, card)
+                    actual = {spec['appearance'][f'item0_item0_set-{i}']['stroke'] for i in range(3)}
+                    self.assertEqual(len(actual), 3)
+                    self.assertTrue(actual <= set(pool))
+            key = source('{"colors":{"A":"#3E4F94","B":"#8D2F25","C":"#257D8B"}}', 'key.json')
+            path = source('id,C,A\nx,1,0\ny,0,1\n')
+            venn.draw(path, 'Subset', color_map=key)
+            rules = json.loads(Path('lab-notebook/rules/Subset.json').read_bytes())
+            for i, ink in enumerate(['#257D8B', '#3E4F94']):
+                self.assertEqual(rules['appearance'][f'item0_item0_set-{i}']['stroke'], ink)
+                self.assertEqual(rules['appearance'][f'item1_item0_bar-exclusive-{i}']['fill'], ink)
+            self.assertTrue(style_guard.check('figures/Subset.svg', rules)['ok'])
 
 
 if __name__ == '__main__':

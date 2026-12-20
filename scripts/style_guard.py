@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from palettes import palettes, verified_tints
+from palettes import pool, verified_tints
 
 NUMBER = re.compile(r'[+−-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+−-]?\d+)?')
 ALLOWED_TAGS = set((
@@ -284,9 +284,9 @@ def check(svg, spec, partial=False):
     root = ET.fromstring(svg)
     if tag(root) != 'svg':
         raise ValueError('Expected SVG')
-    if not isinstance(spec, dict) or spec.get('palette') not in palettes:
+    if not isinstance(spec, dict) or 'palette' not in spec:
         raise ValueError('Unknown palette')
-    ink = {v.upper() for v in palettes[spec['palette']]} | set(NEUTRALS.values())
+    ink = set(pool(spec['palette'])) | set(NEUTRALS.values())
     ink.update(verified_tints(spec))
     if not isinstance(spec['labels'], dict):
         raise ValueError('Expected label counts')

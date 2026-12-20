@@ -55,9 +55,10 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(info[1]['minimum_in'], ['West', 'South'])
         self.assertEqual(info[0]['span'], D('0.7'))
         self.assertEqual(matrix.step, D('0.2'))
+        inks = pm.signed_scale(None)[1]
         self.assertEqual([pm.level(D(x), matrix.step) for x in
                           ('-.6','-.4','-.2','0','.2','.4','.6')],
-                         [*pm.INK[:3],pm.WHITE,*pm.INK[3:]])
+                         [*inks[:3],pm.WHITE,*inks[3:]])
         basic = self.read('id,A,B\nX,0,0\nY,0,0\nZ,0,0\n')
         self.assertEqual(basic.step, 1)
         with self.assertRaisesRegex(ValueError, 'coincide'):
@@ -89,15 +90,16 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(Path('lab-notebook').exists())
         self.assertFalse(Path('figures').exists())
 
-    def test_garnet_limits_and_strict_bars(self):
+    def test_signed_endpoints_and_strict_bars(self):
+        endpoints = '#3E608D,#8D2F25'
         for view in ('heat', 'cluster', 'atlas'):
-            with self.subTest(view=view), self.assertRaisesRegex(ValueError, 'six bins'):
-                pm.render(DEMO, 'Bad', view, palette='Garnet', strict_colors=True)
-        with self.assertRaisesRegex(ValueError, 'Porcelain'):
-            pm.render(DEMO, 'Bad', palette='Canopy')
+            with self.subTest(view=view), self.assertRaisesRegex(ValueError, 'six'):
+                pm.render(DEMO, 'Bad', view, palette=endpoints, strict_colors=True)
+        with self.assertRaisesRegex(ValueError, 'six'):
+            pm.render(DEMO, 'Bad', palette=endpoints+',#BFDFD2')
         self.assertFalse(Path('lab-notebook').exists())
         self.assertFalse(Path('figures').exists())
-        report = pm.render(DEMO, 'Bars', 'bars', palette='Garnet', strict_colors=True, edition='main')
+        report = pm.render(DEMO, 'Bars', 'bars', palette=endpoints, strict_colors=True, edition='main')
         self.assertTrue(report['ok'])
         record = json.loads(Path('lab-notebook/Bars-matrix.json').read_text('utf8'))
         self.assertTrue(record['strict_colors'])
@@ -107,7 +109,21 @@ class ProfileTests(unittest.TestCase):
         for j, color in enumerate(record['inks']):
             self.assertEqual(rules['appearance'][f'item0_item0_bar-r8-c{j}']['fill'], color)
 
-    def test_garnet_bins_text_and_provenance(self):
+    def test_cross_card_signed_maps_resolve_by_role(self):
+        inks = ['#3E4F94','#68BED9','#E3EDE0','#FFE9BE','#E6B745','#8D2F25']
+        key = Path('inks.json')
+        mapping = dict(zip(['3','2','1','-1','-2','-3'], reversed(inks)))
+        key.write_text(json.dumps(dict(colors=mapping)), 'utf8')
+        rules = self.render_demo('heat', color_map=key, strict_colors=True)
+        self.assertEqual(rules['inks'], inks)
+        self.assertEqual(rules['color_key']['sha256'], pm.S.sha(key))
+        rules = self.render_demo('bars', color_map=key, strict_colors=True)
+        self.assertEqual(rules['inks'], [inks[0], inks[-1]])
+        key.write_text(json.dumps(dict(colors={'positive':inks[-1], 'negative':inks[0]})), 'utf8')
+        rules = self.render_demo('heat', color_map=key)
+        self.assertEqual(rules['inks'][::5], [inks[0], inks[-1]])
+
+    def test_signed_tints_text_and_provenance(self):
         inks = ['#3E608D', '#8BA0BB', '#CFD7E3', '#E3CBC9', '#BB827C', '#8D2F25']
         sample = self.read()
         self.assertEqual([pm.level(D(x), sample.step, inks) for x in
@@ -115,9 +131,9 @@ class ProfileTests(unittest.TestCase):
                          [*inks[:3],pm.WHITE,*inks[3:]])
         for view in ('heat', 'cluster'):
             with self.subTest(view=view):
-                rules = self.render_demo(view, 'detail', palette='Garnet')
+                rules = self.render_demo(view, 'detail', palette='#3E608D,#8D2F25')
                 audit = json.loads(Path(f'lab-notebook/{view}-detail-matrix.json').read_text('utf8'))
-                self.assertEqual(audit['palette'], 'Garnet')
+                self.assertEqual(audit['palette'], '#3E608D,#8D2F25')
                 self.assertEqual(audit['inks'], inks)
                 self.assertEqual(audit['tints'], rules['tints'])
                 paints = rules['appearance']
@@ -132,11 +148,10 @@ class ProfileTests(unittest.TestCase):
                 paints['item0_item1_value-r1-c1']['fill'] = pm.BLACK
                 self.assertFalse(check(Path(f'figures/{view}-detail.svg'), rules)['ok'])
 
-    def test_garnet_atlas_cross_panel_color_and_geometry(self):
-        rules = self.render_demo('atlas', focus='A09', palette='Garnet')
+    def test_signed_atlas_cross_panel_color_and_geometry(self):
+        rules = self.render_demo('atlas', focus='A09', palette='#3E608D,#8D2F25')
         original = self.render_demo('atlas', focus='A09')
-        self.assertEqual(original['palette'], 'Porcelain')
-        self.assertEqual(original['inks'], list(pm.INK))
+        self.assertEqual(original['inks'], pm.signed_scale(None)[1])
         def geometry(spec):
             return {key: {k: v for k, v in mark.items() if k != 'fill'}
                     for key, mark in spec['bindings'].items()}
@@ -163,7 +178,7 @@ class ProfileTests(unittest.TestCase):
         if opts.get('strict_colors'):
             self.assertTrue(rules['strict_colors'])
             self.assertFalse(rules.get('tints'))
-            self.assertEqual(set(report['inks']), {*pm.INK, pm.BLACK, pm.WHITE})
+            self.assertEqual(set(report['inks']), {*rules['inks'], pm.BLACK, pm.WHITE})
         return rules
 
     def test_main_heat_sign_zero_and_tied_minima(self):

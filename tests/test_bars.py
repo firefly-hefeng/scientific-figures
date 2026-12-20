@@ -199,7 +199,7 @@ class BarTests(unittest.TestCase):
         path = INPUTS/'sorption.csv'
         subprocess.run([sys.executable, '-B', str(SCRIPTS/'bars.py'), str(path), '--error', 'sd',
                         '--edition', 'main', '--width', '180', '--name', 'Sorb',
-                        '--palette', 'Estuary', '--unit', 'Sorption (mg/g)'], check=True)
+                        '--palette', '#257D8B,#ED8D5A', '--unit', 'Sorption (mg/g)'], check=True)
         info = self.audit('Sorb')
         rules = json.loads(Path('lab-notebook/rules/Sorb.json').read_text('utf8'))
         self.assertEqual(info['tints'], {'#A8CBD1': ['#257D8B', 40], '#F8D1BD': ['#ED8D5A', 40]})
@@ -223,7 +223,7 @@ class BarTests(unittest.TestCase):
             style_guard.check('figures/Sorb.svg', rules)
 
     def test_main_strict_colors_and_fixed_series_sizes(self):
-        bars.render(INPUTS/'uptake.csv', 'Strict', 'Uptake (mg/g)', error='sd', palette='Estuary',
+        bars.render(INPUTS/'uptake.csv', 'Strict', 'Uptake (mg/g)', error='sd', palette='#257D8B,#ED8D5A',
                     width=180, edition='main', strict_colors=True)
         info = self.audit('Strict')
         rules = json.loads(Path('lab-notebook/rules/Strict.json').read_text('utf8'))
@@ -234,6 +234,22 @@ class BarTests(unittest.TestCase):
         self.assertIn('Modified (n = 4)', rules['labels'])
         self.assertFalse(any(k.endswith('-n') for k in rules['bindings']))
         self.assertTrue(all(r['point_fill'] == r['fill'] for r in info['rows']))
+
+    def test_strict_dark_bars_keep_points_and_whiskers_visible(self):
+        bars.render(INPUTS/'sorption.csv', 'Dark', 'Sorption (mg/g)', error='sd',
+                    width=180, palette='#4E1945,#3E4F94', edition='main', strict_colors=True)
+        rules = json.loads(Path('lab-notebook/rules/Dark.json').read_text('utf8'))
+        paint = rules['appearance']
+        for row in self.audit('Dark')['rows']:
+            tag = 'item0_item0_'+row['key']
+            self.assertEqual(paint[tag+'-range-inside']['stroke'], '#FFFFFF')
+            self.assertEqual(paint[tag+'-lo']['stroke'], '#FFFFFF')
+            self.assertEqual(paint[tag+'-hi']['stroke'], '#000000')
+            self.assertEqual(paint['item0_item0_sample-key-'+tag[-1]]['stroke'], '#FFFFFF')
+            for j, point in enumerate(row['points']):
+                dot = paint[tag+f'-rep-{j}']
+                self.assertEqual(dot['fill'], row['fill'])
+                self.assertEqual(dot['stroke'], '#FFFFFF' if point['value'] <= row['value'] else '#000000')
 
     def test_main_blocks_and_detail_share_data(self):
         bars.S.defaults()
@@ -340,14 +356,18 @@ class BarTests(unittest.TestCase):
     def test_unnamed_replicates_use_one_ink_or_the_project_key(self):
         data = self.sample('category,value,replicate\nB,4,b1\nB,5,b2\nB,6,b3\nA,1,a1\nA,3,a2')
         key = Path('groups.json')
-        inks = {'A': '#8D2F25', 'B': '#3E608D', 'C': '#4E1945'}
-        key.write_text(json.dumps(dict(palette='Garnet', colors=inks)), 'utf8')
-        for name, extra, points in [('Solo', {}, ['#257D8B']*2),
-                                    ('Grey', {'palette': 'Pollen'}, ['#DDDDDD']*2),
+        inks = {'A': '#8D2F25', 'B': '#3E4F94', 'C': '#257D8B'}
+        key.write_text(json.dumps(dict(colors=inks)), 'utf8')
+        for name, extra, points in [('Solo', {}, None),
+                                    ('Grey', {'palette': '#DDDDDD'}, ['#DDDDDD']*2),
+                                    ('Mixed', {'palette': '#257D8B,#8D2F25'}, ['#257D8B', '#8D2F25']),
                                     ('Mapped', {'color_map': key}, [inks['B'], inks['A']])]:
             bars.render(data, name, 'Yield', error='sd', **extra)
             rows = self.audit(name)['rows']
-            self.assertEqual([r['point_fill'] for r in rows], points)
+            if points is None:
+                self.assertEqual(len({r['point_fill'] for r in rows}), 1)
+            else:
+                self.assertEqual([r['point_fill'] for r in rows], points)
             self.assertEqual([r['n'] for r in rows], [3, 2])
             labels = json.loads(Path(f'lab-notebook/rules/{name}.json').read_text('utf8'))['labels']
             self.assertNotIn('Sample', labels)
@@ -371,17 +391,15 @@ class BarTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             propose('Pollen', ['A','B','C','D'])
 
-    def test_flow_checks_ribbon_against_other_nodes_without_mixing_cards(self):
-        from palettes import _candidate
+    def test_flow_preserves_explicit_order_across_cards(self):
         names = ['Laminar', 'Mixed', 'Turbulent']
         key = propose(None, names, flow=True)
         self.assertEqual(list(key['colors']), names)
-        score, same_card = _candidate(key['palette'], names, False, True)
-        self.assertEqual(key, same_card)
-        self.assertGreater(score[0], _candidate('Estuary', names, False, True)[0][0])
+        self.assertEqual(key, propose(None, names, flow=True))
+        inks = ['#3E4F94', '#8D2F25', '#EFCE87']
+        self.assertEqual(propose(','.join(inks), names, flow=True)['colors'], dict(zip(names, inks)))
         self.assertEqual(propose('Estuary', names, flow=True)['palette'], 'Estuary')
-        with self.assertRaises(ValueError):
-            propose(None, names)
+        self.assertEqual(len(set(propose(None, names)['colors'].values())), len(names))
         with self.assertRaises(ValueError):
             propose(None, names+['a', 'b'], flow=True)
 
@@ -397,7 +415,8 @@ class BarTests(unittest.TestCase):
             propose("Garnet", labels, flow=True, lines=True)
 
     def test_highlight_legend_and_signed_value_ink(self):
-        bars.render(INPUTS/'bars_grouped.csv', 'Highlight', 'Yield (%)', edition='main', highlight='Batch B')
+        bars.render(INPUTS/'bars_grouped.csv', 'Highlight', 'Yield (%)', edition='main',
+                    highlight='Batch B', palette='#DDDDDD,#3E608D')
         data = self.audit('Highlight')
         rules = json.loads(Path('lab-notebook/rules/Highlight.json').read_text('utf8'))
         fills = [rules['appearance'][f'item0_item0_key-{i}']['fill'] for i in range(3)]
@@ -405,22 +424,39 @@ class BarTests(unittest.TestCase):
         self.assertEqual(fills[1], '#3E608D')
         self.assertEqual([r['fill'] for r in data['rows']], fills*9)
         bars.render(INPUTS/'sorption.csv', 'Gold', 'Unit', edition='main', error='sd',
-                    palette='Pollen', highlight='Rinsed')
+                    palette='#9D9EA3,#E6B745', highlight='Rinsed')
         gold = self.audit('Gold')
-        self.assertEqual({r['point_fill'] for r in gold['rows']}, {'#333333'})
-        self.assertEqual(gold['tints']['#333333'], ['#000000', 80])
+        self.assertEqual({r['point_fill'] for r in gold['rows']}, {'#9D9EA3','#E6B745'})
+        self.assertIn(['#E6B745', 80], gold['tints'].values())
         self.assertEqual(len({r['fill'] for r in gold['rows']}), 2)
-        bars.render(INPUTS/'bars_signed.csv', 'Signed', 'Change', edition='main', horizontal=True)
+        bars.render(INPUTS/'bars_signed.csv', 'Signed', 'Change', edition='main', horizontal=True,
+                    palette='#3E608D,#8D2F25')
         rules = json.loads(Path('lab-notebook/rules/Signed.json').read_text('utf8'))
         for row in self.audit('Signed')['rows']:
             tag = 'item0_item1_'+row['key']+'-number'
             v = row['value']
             self.assertEqual(rules['appearance'][tag].get('fill'), '#3E608D' if v<0 else '#8D2F25' if v else None)
-        bars.render(INPUTS/'bars_signed.csv', 'Detail', 'Change', horizontal=True, palette='Garnet',
+        key = Path('signed.json')
+        key.write_text(json.dumps(dict(colors={'positive':'#8D2F25','negative':'#3E4F94'})), 'utf8')
+        bars.render(INPUTS/'bars_signed.csv', 'Detail', 'Change', horizontal=True, color_map=key,
                     edition='detail')
         for row in self.audit('Detail')['rows']:
             if row['value']:
-                self.assertEqual(row['fill'], '#3E608D' if row['value']<0 else '#8D2F25')
+                self.assertEqual(row['fill'], '#3E4F94' if row['value']<0 else '#8D2F25')
+
+    def test_summary_maps_keep_roles_when_filtering_or_crossing_zero(self):
+        key = Path('ink.json')
+        for name, values, inks, expected in [
+            ('Direction', (3, 7), {'positive':'#257D8B', 'negative':'#4E1945'}, ['#257D8B']*2),
+            ('Category', (-3, 7), {'A':'#257D8B', 'B':'#4E1945'}, ['#257D8B','#4E1945']),
+        ]:
+            key.write_text(json.dumps(dict(colors=inks)), 'utf8')
+            data = self.sample(f'category,value\nA,{values[0]}\nB,{values[1]}')
+            bars.render(data, name, 'Change', color_map=key, horizontal=True, strict_colors=True)
+            self.assertEqual([row['fill'] for row in self.audit(name)['rows']], expected)
+        key.write_text(json.dumps(dict(colors={'A':'#257D8B'})), 'utf8')
+        with self.assertRaises(ValueError):
+            bars.render(data, 'Partial', 'Change', color_map=key, horizontal=True)
 
     def test_invalid_inputs(self):
         for raw in ('category,value\nA,2\nA,3', 'category,value\nA,NaN', 'category,value\nA,',

@@ -38,16 +38,10 @@ make_heatmap <- function(data, unit, card, opts) {
     }
     if (!is.finite(step) || step <= 0 || step != round(step, 3) || peak > 3 * round(step * 1000))
         stop("Use a positive step of at most three decimals covering the data within +/-3 steps")
-    garnet <- opts$palette == "Garnet"
-    if (garnet) {
-        if (opts$strict) stop("Garnet needs tints for six bins. Use Porcelain with strict colours")
-        blue <- card[5]
-        red <- card[1]
-        inks <- c(blue, opts$tint(blue, 60), opts$tint(blue, 25),
-                  opts$tint(red, 25), opts$tint(red, 60), red)
-    } else if (opts$palette == "Porcelain") {
-        inks <- rev(card)
-    } else stop("Use Garnet or Porcelain for a signed matrix")
+    inks <- opts$scale
+    if (length(inks) != 6 || anyDuplicated(inks) ||
+        !all(inks %in% c(card, names(opts$tints))) || (opts$strict && length(opts$tints)))
+        stop("Use six distinct signed levels from the selected inks and declared tints")
     bins <- sign(x) * ceiling(round(abs(x) * 1000) / round(step * 1000))
     colours <- setNames(append(inks, "#FFFFFF", after = 3), -3:3)
     digits <- max(nchar(sub("^[^.]*[.]?", "", raw)))
@@ -100,8 +94,7 @@ make_heatmap <- function(data, unit, card, opts) {
                 row_dend_gp = grid::gpar(lwd = .76), column_dend_gp = grid::gpar(lwd = .76),
                 rect_gp = grid::gpar(col = "#FFFFFF", lwd = .75),
                 cell_fun = function(j, i, xx, yy, w, h, fill) {
-                    reverse <- garnet && isTRUE(abs(bins[ix[i], j]) == 3)
-                    grid::grid.text(cells[ix[i], j], xx, yy, gp = gp(8.2, col = if (reverse) "white" else "black"))
+                    grid::grid.text(cells[ix[i], j], xx, yy, gp = gp(8.2, col = figure_foreground(fill)))
                 })
         }
         ht <- block(full, TRUE)

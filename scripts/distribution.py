@@ -12,7 +12,7 @@ from matplotlib.ticker import MaxNLocator
 import layout_guard
 import studio as S
 from paired_plate import Marks
-from palettes import group_colors, luminance, palettes, tint
+from palettes import foreground, group_colors, luminance, pool, resolve, tint
 from waterfall import font_width
 
 
@@ -155,14 +155,17 @@ def histogram(a, key, x, base, edges, row, info):
         if main:
             a.box(key+'bin'+str(j), u, base, w, -h, row['color'], edge='none')
             a.line(key+f'top{j}', [(u, base-h), (u+w, base-h)], .46, tint(a.spec, '#000000', 60))
-            if j and counts[j-1]:
-                # Keep adjacent dark bins distinct without altering their shared boundary.
-                y = base-11.5*min(v, counts[j-1])/peak
-                a.line(key+f'split{j}', [(u, base), (u, y)], .53, '#FFFFFF')
         else:
             a.box(key+'bin'+str(j), u, base, w, -h, row['color'], lw=.45)
             if show_values:
                 a.label(key+'freq'+str(j), u+w/2, base-h-1.85, v, 'center', size=S.READOUT)
+        if j and counts[j-1]:
+            # Preserve the shared boundary on both very pale and very dark fills.
+            y = base-11.5*min(v, counts[j-1])/peak
+            split = foreground(row['color'])
+            if main and split == '#000000':
+                split = tint(a.spec, split, 60)
+            a.line(key+f'split{j}', [(u, base), (u, y)], .53, split)
     if main:
         a.line(key+'base', [(left, base), (right, base)], .5, tint(a.spec, '#000000', 60))
         a.line(key+'height', [(left, base-11.5), (left, base)], .5)
@@ -216,26 +219,26 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
         raise ValueError('Rescale the measurements before plotting')
     z0, z1 = map(float, ticks[[0, -1]])
     n = len(samples)
-    if ordered and (color_map is not None or highlight is not None or n < 2):
-        raise ValueError('Use --ordered for two or more ordered groups without a map or highlight')
+    if ordered and (highlight is not None or n < 2):
+        raise ValueError('Use --ordered for two or more ordered groups without a highlight')
     mapping = group_colors(list(groups), palette, color_map, highlight)
     if mapping:
-        palette = mapping['palette']
-    elif palette is None:
-        palette = 'Bathymetry' if ordered else 'Porcelain'
-    if not mapping and (palette not in palettes or n > len(palettes[palette])):
-        raise ValueError('Choose a palette with a distinct swatch for each group')
-    card = palette
+        card = mapping['palette']
+        inks = [mapping['colors'][name] for name in groups]
+    elif not ordered and palette is not None and len(pool(palette)) == 1:
+        # Direct row labels already distinguish groups when colour has no separate meaning.
+        card, single = resolve(palette, 1)
+        inks = single*n
+    else:
+        card, inks = resolve(palette, n, role='ordered' if ordered else 'category', labels=list(groups))
     spec = dict(palette=card, strict_colors=strict_colors, labels=Counter(), numbers=0, numeric_values=[],
                 bindings={}, appearance={}, images=[])
-    if mapping:
-        inks = [mapping['colors'][name] for name in groups]
-    else:
-        inks = [palettes[card][k] for k in np.rint(np.linspace(len(palettes[card])-1, 0, n)).astype(int)]
     if ordered:
-        if card != 'Bathymetry' or any(luminance(x) <= luminance(y) for x,y in zip(inks, inks[1:])):
-            raise ValueError('Use Bathymetry for an ordered sequence from light to dark')
-        mapping = dict(palette=card, ordered=list(groups), colors=dict(zip(groups, inks)))
+        if any(luminance(x) <= luminance(y) for x,y in zip(inks, inks[1:])):
+            raise ValueError('Ordered group colours must run from light to dark in data order')
+        if not mapping:
+            mapping = dict(palette=card, colors=dict(zip(groups, inks)))
+        mapping['ordered'] = list(groups)
     if mapping:
         spec['color_key'] = mapping
     pitch = (dict(ridge=10.1, rain=21., hist=16.5) if main else
@@ -363,7 +366,9 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
                 tail_bars(b, key, mid, scale, row)
                 continue
             for j, t in enumerate(limits):
-                a.line(key+'cut'+str(j), [(x(t), base-11.6), (x(t), base)], .51)
+                cut = [(x(t), base-11.6), (x(t), base)]
+                a.line(key+'under-cut'+str(j), cut, 1.1, '#FFFFFF')
+                a.line(key+'cut'+str(j), cut, .51)
             for j, (v, freq) in enumerate(sorted(Counter(z).items())):
                 a.line(key+'rug'+str(j), [(x(v), base+.15), (x(v), base+min(2.8, .86*freq))], .38)
             for j, (center, num) in enumerate(zip((17, 44), tails)):
@@ -385,7 +390,9 @@ def layout(groups, unit, view, bw=None, limits=None, bins=None, palette=None,
                 a.dot(key+'raw'+str(j), cx, base+(7.85 if main else 8.74)+offset, color, diameter, .38)
     if main and side:
         for j, t in enumerate(limits):
-            a.line(f'cut{j}', [(x(t), top-1.7), (x(t), bottom)], .5, tint(spec, '#000000', 40))
+            cut = [(x(t), top-1.7), (x(t), bottom)]
+            a.line(f'under-cut{j}', cut, 1.1, '#FFFFFF')
+            a.line(f'cut{j}', cut, .5, tint(spec, '#000000', 40))
     axis(a, x, ticks, bottom, unit)
     return height, [p.panel() for p in panels], spec, info
 
@@ -416,9 +423,9 @@ if __name__ == '__main__':
     cli.add_argument('--bw', type=float)
     cli.add_argument('--limits', nargs=2, type=float)
     cli.add_argument('--bins', type=int)
-    cli.add_argument('--palette', choices=palettes)
-    cli.add_argument('--color-map', type=Path, help='Project JSON mapping exact group names to card swatches')
-    cli.add_argument('--highlight', help='Emphasize one named group against neutral groups')
+    cli.add_argument('--palette', help='Card name, a shared HEX or comma-separated original HEX values')
+    cli.add_argument('--color-map', type=Path, help='Project JSON mapping exact group names to original inks')
+    cli.add_argument('--highlight', help='Emphasize one group. For explicit inks, specify background,accent')
     cli.add_argument('--ordered', action='store_true', help='Use light to dark in first-occurrence order')
     cli.add_argument('--edition', choices=('main', 'detail'), default=argparse.SUPPRESS,
                      help='Use main (default) for distribution shape or detail for annotations')

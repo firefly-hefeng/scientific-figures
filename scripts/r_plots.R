@@ -37,8 +37,8 @@ opts <- cfg
 opts$font <- font
 opts$colors <- unlist(cfg$colors)
 opts$color_key_sha256 <- cfg$key_sha256
-opts$color_key_sha256 <- cfg$key_sha256
-tints <- list()
+# Keep [HEX, percentage] recipes as mixed-type arrays during the JSON round trip.
+tints <- if (length(cfg$tints)) jsonlite::read_json("code/options.json")$tints else list()
 opts$tint <- function(hex, percent) {
     if (opts$strict) return(hex)
     if (!hex %in% c(cfg$card, "#000000") || !percent %in% c(25, 40, 60, 80)) stop("Invalid tint")

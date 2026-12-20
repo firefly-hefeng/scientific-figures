@@ -15,14 +15,13 @@ import platform
 import re
 
 import layout_guard
-from palettes import palettes
+from palettes import resolve_roles
 import studio as st
 from style_guard import NUMBER
 from matplotlib.textpath import TextToPath
 
 
 WIDTH = 180
-CARDS = {"Estuary": (4, 1), "Canopy": (3, 5)}  # single set, multiple sets
 BLACK = "#000000"
 
 
@@ -164,10 +163,12 @@ def points(coords):
     return [[x * st.mm, y * st.mm] for x, y in coords]
 
 
-def make_plan(data, palette):
+def make_plan(data, palette=None, *, color_map=None):
     axis = check_fit(data)
+    palette, (single, shared), mapping = resolve_roles(palette, ("single", "shared"), color_map)
     p = Plan(palette)
-    single, shared = [palettes[palette][i] for i in CARDS[palette]]
+    if mapping:
+        p.rules["color_key"] = mapping
     degree = Counter()
     for mask, ids in data.groups.items():
         degree[mask.count("1")] += len(ids)
@@ -232,12 +233,12 @@ def make_plan(data, palette):
     return p, rows[-1] + 4
 
 
-def render(source, name, palette="Estuary"):
+def render(source, name, palette=None, *, color_map=None):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", name):
         raise ValueError("Use a short filename stem with letters, digits, _ or -")
     data = read_csv(source)
     st.defaults()
-    plan, height = make_plan(data, palette)
+    plan, height = make_plan(data, palette, color_map=color_map)
     result = st.assemble_checked(name, WIDTH, height,
              [("", 0, 0, WIDTH, height, plan.draw, plan.annotate)], rules=plan.rules)
     book = Path("lab-notebook")
@@ -246,7 +247,8 @@ def render(source, name, palette="Estuary"):
     audit = dict(input=Path(source).name, sha256=st.sha(source), python=platform.python_version(),
                  matplotlib=st.mpl.__version__, font=st.mpl.rcParams["font.family"],
                  code_sha256=st.sha(__file__), union=data.n, excluded_zero_ids=data.excluded,
-                 set_order=data.labels, exact_masks=data.groups,
+                 color_key=plan.rules.get('color_key'),
+                 palette=plan.rules["palette"], set_order=data.labels, exact_masks=data.groups,
                  totals=[dict(label=s, single=u, shared=v, total=u+v) for s,u,v in data.totals()])
     for suffix, payload in [("layout", layout), ("members", audit)]:
         (book / f"{name}-{suffix}.json").write_text(
@@ -262,10 +264,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("--name", default="UpSet")
-    parser.add_argument("--palette", choices=CARDS, default="Estuary")
+    parser.add_argument("--palette", help="Card name or two comma-separated built-in HEX values for single, shared")
+    parser.add_argument("--color-map", type=Path, help="JSON colour key for single and shared")
     args = parser.parse_args()
     try:
-        print(json.dumps(render(args.csv, args.name, args.palette)))
+        print(json.dumps(render(args.csv, args.name, args.palette, color_map=args.color_map)))
     except (OSError, csv.Error, ValueError) as exc:
         parser.error(str(exc))
 

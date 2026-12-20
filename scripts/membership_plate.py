@@ -20,7 +20,7 @@ from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import pdist
 
 import layout_guard
-from palettes import palettes
+from palettes import resolve
 import studio as st
 from style_guard import NUMBER
 from upset import BLACK, Plan, points, read_csv
@@ -28,9 +28,6 @@ from matplotlib.textpath import TextToPath
 
 
 WHITE = "#FFFFFF"
-CARD = "Canopy"
-COLORS = [palettes[CARD][j] for j in (5, 3, 4, 1, 0)]
-INK = palettes[CARD][2]
 
 
 def analyse(data):
@@ -76,8 +73,10 @@ def analyse(data):
 
 class Plate(Plan):
     """Local geometry for a separately exported panel, declared before drawing."""
-    def __init__(self):
-        super().__init__(CARD)
+    def __init__(self, palette, inks, summary_ink):
+        super().__init__(palette)
+        self.inks = inks
+        self.summary_ink = summary_ink
 
     def draw(self, panel):
         panel.index_at = (.8, 3.15)
@@ -163,9 +162,9 @@ def radial(p, d):
             inside = 23.5+14*j/k
             p.path("Membership "+str(j+1), f"tile-{mask}-{j}",
                    sector(inside, inside+14/k-.12, a-.484*pitch, a+.484*pitch),
-                   COLORS[j] if bit == "1" else WHITE, .22)
+                   p.inks[j] if bit == "1" else WHITE, .22)
         p.path("Exact counts", "radial-"+mask,
-               sector(38.1, 38.1+length*count/maximum, a-.38*pitch, a+.38*pitch), INK, .34)
+               sector(38.1, 38.1+length*count/maximum, a-.38*pitch, a+.38*pitch), p.summary_ink, .34)
         if count < .86*maximum:
             p.line("leader-"+mask, *polar(38.8+length*count/maximum, a), *polar(38.1+length, a),
                    .24, "Count guides")
@@ -180,9 +179,9 @@ def radial(p, d):
     p.label("ring-key", 78, 37.4, "Inner to outer", "left", True)
     for j, label in enumerate(d["sets"]):
         y = 41.7+j*4.25
-        p.bar("Method key", f"key-{j}", 78, y-1.3, 3.3, 2.6, COLORS[j])
+        p.bar("Method key", f"key-{j}", 78, y-1.3, 3.3, 2.6, p.inks[j])
         p.label(f"method-{j}", 83, y, label, "left")
-    p.bar("Method key", "key-n", 78, 61.65, 3.3, 2.6, INK)
+    p.bar("Method key", "key-n", 78, 61.65, 3.3, 2.6, p.summary_ink)
     p.label("count-key", 83, 62.95, "Exact n", "left")
     p.label("union", 1.1, 97.2, "Union", "left", True)
     p.label("union-size", 11, 97.2, f"{d['union']} / {d['all_rows']}", "left")
@@ -202,8 +201,8 @@ def pairs(p, d):
         p.path("Row tree", f"left-{i}", [(y, x) for x, y in coords], width=.5)
     for i, name in enumerate(d["sets"]):
         y = lo+i*cell
-        p.bar("Row key", f"row-{i}", 9.9, y, 1.65, cell, COLORS[i])
-        p.bar("Column key", f"col-{i}", y, 9.9, cell, 1.65, COLORS[i])
+        p.bar("Row key", f"row-{i}", 9.9, y, 1.65, cell, p.inks[i])
+        p.bar("Column key", f"col-{i}", y, 9.9, cell, 1.65, p.inks[i])
         p.label(f"set-{i}", 57.7, y+cell/2, name, "left")
         for j in range(k):
             x, ref = lo+j*cell, f"{i}-{j}"
@@ -213,12 +212,12 @@ def pairs(p, d):
                 if radius:
                     coords = [(x+cell/2+radius*math.cos(a), y+cell*.32+radius*math.sin(a))
                               for a in np.arange(64)*(math.pi/32)]
-                    p.path("Jaccard area", "j-"+ref, coords, INK, .32)
+                    p.path("Jaccard area", "j-"+ref, coords, p.summary_ink, .32)
                 p.label("jac-"+ref, x+cell/2, y+cell*.778, f"{jac:.2f}")
             else:
                 p.label("n-"+ref, x+cell/2, y+.41*cell, count, bold=i == j)
                 p.bar("Shared counts", "nbar-"+ref, x+.11*cell, y+.7*cell,
-                      .78*cell*count/max(map(max, d["shared"])), .13*cell, COLORS[i] if i == j else INK)
+                      .78*cell*count/max(map(max, d["shared"])), .13*cell, p.inks[i] if i == j else p.summary_ink)
     for j in range(k+1):
         coord = lo+j*cell
         p.line(f"v-{j}", coord, lo, coord, 56, .18, "Grid")
@@ -242,7 +241,7 @@ def degree(p, d):
             x, ref = centers[j], f"{i}-{j}"
             p.label("count-"+ref, x, y-.9, count)
             p.bar("Degree counts", "bar-"+ref, x-19/k, y+.7,
-                  (38/k)*count/max(map(max, d["degree"])), 1.1, COLORS[i])
+                  (38/k)*count/max(map(max, d["degree"])), 1.1, p.inks[i])
 
 
 def coverage(p, d):
@@ -258,7 +257,7 @@ def coverage(p, d):
             pts = [(mid,y-1.15),(mid+1.15,y),(mid,y+1.15),(mid-1.15,y)]
         else:
             pts = [(mid+.83*math.cos(a), y+.83*math.sin(a)) for a in np.arange(32)*math.pi/16]
-        p.path("Coverage points", key, pts, WHITE if best else INK, .52 if best else .36)
+        p.path("Coverage points", key, pts, WHITE if best else p.summary_ink, .52 if best else .36)
     p.label("key", 10, 3, "Covered (n)", "left", True)
     p.label("max", 39.5, 3, "Maximum", "left")
     p.label("size", 79, 3, "Sets selected", "left")
@@ -277,7 +276,7 @@ def coverage(p, d):
             symbol("dot-"+ref, mid, height(count), count == group[0][1])
             for j in range(k):
                 p.tile("Subset matrix", f"choice-{ref}-{j}", x, 30.6+j*12.5/k,
-                       pitch, 12.5/k, COLORS[j] if j in combo else WHITE, .19)
+                       pitch, 12.5/k, p.inks[j] if j in combo else WHITE, .19)
             x += pitch
         x += 1.6
     symbol("best", 37, 3, True)
@@ -295,17 +294,23 @@ def best(p, d):
         for j in range(k):
             x = 15+(j+.5)*24/k
             p.bar("Selected methods", f"choice-{i}-{j}", x-2, y-1.8, 4, 3.6,
-                  COLORS[j] if j in combo else WHITE)
+                  p.inks[j] if j in combo else WHITE)
         p.label(f"n-{i}", 48, y, count)
         p.label(f"missed-{i}", 66, y, d["all_rows"]-count)
 
 
-def render(source, name):
+def render(source, name, palette=None):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", name):
         raise ValueError("Use a short filename stem with letters, digits, _ or -")
     st.defaults()
-    d = analyse(read_csv(source))
-    rules = dict(palette=CARD, labels=Counter(), numbers=0, numeric_values=[],
+    data = read_csv(source)
+    d = analyse(data)
+    palette, inks = resolve(palette, len(data.labels) + 1)
+    # Bind by input column before applying the dendrogram permutation.
+    d["set_colors"] = dict(zip(data.labels, inks[:-1]))
+    d["summary_ink"] = inks[-1]
+    ordered = tuple(d["set_colors"][label] for label in d["sets"])
+    rules = dict(palette=palette, labels=Counter(), numbers=0, numeric_values=[],
                  images=[], bindings={}, appearance={})
     panels = []
     for letter, x, y, w, h, plot in [
@@ -313,7 +318,7 @@ def render(source, name):
         ("c", 104, 64, 76, 37, degree), ("d", 0, 103, 102, 49, coverage),
         ("e", 104, 103, 76, 49, best)
     ]:
-        p = Plate()
+        p = Plate(palette, ordered, inks[-1])
         plot(p, d)
         p.collect(rules, len(panels), x, y, letter)
         panels.append((letter, x, y, w, h, p.draw, p.annotate))
@@ -322,7 +327,7 @@ def render(source, name):
     f = Path("figures") / name
     layout = layout_guard.check(f.with_suffix(".pdf"), f.with_suffix(".svg"), 180)
     d.update(sha256=st.sha(source), script_sha256=st.sha(__file__), python=platform.python_version(),
-             matplotlib=st.mpl.__version__, scipy=scipy.__version__, palette=CARD)
+             matplotlib=st.mpl.__version__, scipy=scipy.__version__, palette=palette)
     for kind, record in (("analysis", d), ("layout", layout)):
         (Path("lab-notebook") / f"{name}-{kind}.json").write_text(
             json.dumps(record, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
@@ -337,8 +342,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("--name", default="Membership")
+    parser.add_argument("--palette", help="Card name or comma-separated source HEX values in CSV "
+                                          "set order followed by the summary ink")
     args = parser.parse_args()
     try:
-        print(json.dumps(render(args.csv, args.name)))
+        print(json.dumps(render(args.csv, args.name, args.palette)))
     except (OSError, csv.Error, ValueError) as exc:
         parser.error(str(exc))

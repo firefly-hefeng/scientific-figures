@@ -80,11 +80,16 @@ class WaterfallTests(unittest.TestCase):
     def test_standalone_cli_across_zero_and_guard_mutation(self):
         path = self.table('A,start,1\nB,change,-3\nC,subtotal,-2\nD,change,4\nE,end,2')
         subprocess.run([sys.executable, '-B', str(SCRIPTS / 'waterfall.py'), str(path),
-                        '--name', 'A03', '--unit', 'Energy (Wh)'], check=True)
+                        '--name', 'A03', '--unit', 'Energy (Wh)',
+                        '--palette', '#9D9EA3,#257D8B,#E29135'], check=True)
         for suffix in ('pdf', 'svg', 'png'):
             self.assertTrue(Path('figures/A03.' + suffix).is_file())
         self.assertTrue(Path('layers/A03-panel-annotations.svg').is_file())
         rules = json.loads(Path('lab-notebook/rules/A03.json').read_text(encoding='utf8'))
+        self.assertEqual([rules['appearance'][f'item0_item0_step-{i:02}-bar']['fill']
+                          for i in range(1, 6)], ['#9D9EA3', '#E29135', '#9D9EA3', '#257D8B', '#9D9EA3'])
+        self.assertEqual([rules['appearance']['item0_item0_key-'+k]['fill']
+                          for k in ['Balance','Increase','Decrease']], ['#9D9EA3', '#257D8B', '#E29135'])
         bindings = rules['bindings']
         zero = bindings['item0_item0_zero']['points'][0][1]
         bar = bindings['item0_item0_step-02-bar']['points']

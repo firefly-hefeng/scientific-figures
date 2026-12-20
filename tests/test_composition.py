@@ -87,25 +87,26 @@ class CompositionTests(unittest.TestCase):
         return self.elements['item0_item1_'+name].find('{*}text').text
 
     def test_named_flow_and_percent_keep_origin_and_contrast(self):
-        colors = {'Turbulent':'#3E608D', 'Laminar':'#4E1945', 'Mixed':'#8CBF87'}
+        colors = {'Turbulent':'#3E4F94', 'Laminar':'#4E1945', 'Mixed':'#BFDFD2'}
         key = Path('ink.json')
-        key.write_text(json.dumps(dict(palette='Garnet', colors=colors)), 'utf8')
-        for mode in ('flow','percent'):
+        key.write_text(json.dumps(dict(colors=colors)), 'utf8')
+        for mode in ('flow','percent','count'):
             self.draw(EXAMPLES/'composition_paths.csv', mode, edition='main', color_map=key)
             self.assertEqual(self.record['inks'], [colors[s] for s in self.record['states']])
             rules = json.loads(Path('lab-notebook/rules/Sample.json').read_text('utf8'))
-            role = 'count-0-0' if mode == 'flow' else 'g0-s0-pct'
-            self.assertEqual(rules['appearance']['item0_item1_'+role]['fill'], '#FFFFFF')
+            if mode != 'count':
+                role = 'count-0-0' if mode == 'flow' else 'g0-s0-pct'
+                self.assertEqual(rules['appearance']['item0_item1_'+role]['fill'], '#FFFFFF')
             self.assertEqual(self.record['color_key']['sha256'], C.S.sha(key))
         with self.assertRaises(ValueError):
             C.render(EXAMPLES/'composition_paths.csv', 'Conflict', 'flow', palette='Estuary', color_map=key)
 
-    def test_lilac_stack_and_legend_use_the_same_print_tones(self):
+    def test_stack_and_legend_use_original_inks_without_card_overrides(self):
         self.draw(EXAMPLES/'composition_counts.csv', 'count', edition='main', palette='Lilac')
-        self.assertIn(['#B7B7EB', 60], self.record['tints'].values())
-        self.assertIn(['#9BBBE1', 40], self.record['tints'].values())
+        self.assertEqual(set(self.record['inks']), {'#B7B7EB','#9D9EA3','#EAB883','#9BBBE1','#F09BA0'})
         marks = json.loads(Path('lab-notebook/rules/Sample.json').read_text('utf8'))['appearance']
         for index in range(5):
+            self.assertEqual(marks[f'item0_item0_key-{index}']['fill'], self.record['inks'][index])
             self.assertEqual(marks[f'item0_item0_key-{index}']['fill'],
                              marks[f'item0_item0_g0-s{index}']['fill'])
 
@@ -204,7 +205,8 @@ class CompositionTests(unittest.TestCase):
             self.assertAlmostEqual(max(xs)-min(xs), count*scale, places=5)
             _, ys = self.coords('flow-'+cell)
             self.assertAlmostEqual(ys[-1]-ys[0], 66*count/240, places=5)
-        self.assertIn(['#BFDFD2', 60], self.record['tints'].values())
+        for ink in self.record['inks']:
+            self.assertIn([ink, 60], self.record['tints'].values())
 
     def test_main_absent_origin_is_zero_not_a_conditional_rate(self):
         self.draw(self.table('id,A,B,C\nx,K,L,L\ny,L,L,K\nz,K,L,L'), 'flow', edition='main')

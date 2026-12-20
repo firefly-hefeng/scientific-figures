@@ -68,7 +68,20 @@ python "/path/to/skill/scripts/ranked_change.py" "/path/to/skill/references/inpu
 - [venn.py](../scripts/venn.py) 与 [upset.py](../scripts/upset.py) 的首列是唯一的 `id`，其余列为集合短名，每格为 0 或 1，缺测不可填 0。韦恩图支持 2–3 个集合，列名建议用短英文缩写。UpSet 支持 3–6 个集合，实际组合数上限由数字宽度决定。三集合可给两个脚本同一张表，复核精确组合数一致。
 - [waterfall.py](../scripts/waterfall.py) 读取 `label,kind,value`，3–12 行，首尾分别为 `start`、`end`，中间至少一个 `change`。两个变动之间可插入 `subtotal`。每一步都用同一单位，保持输入次序。方向三角指示极小变动，空心菱形表示精确零，实际读数见底行。
 - [ranked_change.py](../scripts/ranked_change.py) 读取 `id,before,after`，2–30 对，编号为 1–3 个英文字母或数字。用有绝对零点的同单位量，初值为正，末值非负。并列按原行序，零变化用短划线。不支持的密度或过小的柱高需重排或改用点图。
-- 每种均可加 `--palette Canopy` 或 `--palette Estuary`。切换方案时用[纯试色核对和灰度打样](finishing.md)。输出在 `figures/`、`layers/` 与 `lab-notebook/`，适配 180 mm 栏宽。其他尺寸、语言或更长标签请在项目副本中调整字宽和布局，避免把整张图直接压进窄栏。
+- 输出在 `figures/`、`layers/` 与 `lab-notebook/`，适配 180 mm 栏宽。其他尺寸、语言或更长标签请在项目副本中调整字宽和布局，避免把整张图直接压进窄栏。
+
+### 集合图和变化图怎样选色
+
+先看参考图的轮廓、色块与背景，再从全部内置原色选择。上方四条命令可用来检查布局。正式选色时加 `--color-map groups.json`，用[名称配色表](style-check.md)中的 `colors` 按下表映射。可跨卡，组名和用途保持不变时复用同一份文件。韦恩图换列序或筛选集合后仍按名称查色。两种瀑布图可共用包含四个角色的表，保持增减含义一致。
+
+| 入口 | 名称表的键，也用于确定显式色号顺序 |
+|---|---|
+| 韦恩图 | 按 CSV 列序列出 2 或 3 个集合名，跳过 `id`。圆环、图例和独有段同色 |
+| UpSet | `single`、`shared` 分别表示只命中一个和命中多个集合。与 R 入口共用 |
+| 桥式瀑布图 | `balance`、`increase`、`decrease`，其中起始值、小计和终值均属余额 |
+| 排序瀑布图 | `increase`、`decrease`、`after`，基线为空心点 |
+
+也可以用 `--palette` 传入按表中顺序排列的逗号分隔 HEX 整串，整串加引号以保留井号。传入一张卡的名字则限定在该卡内选色。未指定时没有预选卡。单独看过浅的圆环和小点，再按[纯试色核对和灰度打样](finishing.md)核实图例、标记与数字。饱和度和明度不能改变成员计数、分母或增减方向。
 
 ## 出图前的最后一次选择
 

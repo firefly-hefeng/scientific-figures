@@ -14,20 +14,14 @@ import re
 
 import numpy as np
 import layout_guard
-from palettes import palettes
+from palettes import signed_scale
 from ranked_change import read_pairs
 import studio as S
 from style_guard import NUMBER
 
 BLACK, WHITE = '#000000', '#FFFFFF'
-CARD = 'Porcelain'
-COLORS = list(reversed(palettes[CARD]))
 CUTS = [-30, -15, 0, 15, 30]
 PLOTS = [(0,0,108,62), (110,0,70,138), (0,65,65,73), (66,65,42,73)]
-
-
-def tone(change):
-    return WHITE if change == 0 else COLORS[bisect_right(CUTS,change)]
 
 
 def fmt(value):
@@ -41,6 +35,9 @@ class Marks:
         self.i, self.spec = index, rules
         self.data, self.notes = [], []
         self.uid = 'item%d_item' % index
+
+    def tone(self, change):
+        return WHITE if change == 0 else self.spec['inks'][bisect_right(CUTS,change)]
 
     def xy(self, pt):
         x,y,*_ = PLOTS[self.i]
@@ -115,13 +112,13 @@ def waterfall(a, rows):
     for j,(uid,_,_,pct) in enumerate(rows):
         x=13+4*j
         if pct:
-            a.box('bar-'+uid,x-1.67,axis(0),3.34,axis(pct)-axis(0),tone(pct))
+            a.box('bar-'+uid,x-1.67,axis(0),3.34,axis(pct)-axis(0),a.tone(pct))
         else:
             a.dot('unchanged-'+uid,x,axis(0),WHITE,1.53)
         a.label('id-'+uid,x,id_row,uid,'center',size=S.READOUT)
     a.label('ids',8.9,id_row,'ID','right',True)
     a.label('n',107,3.4,f'n = {len(rows)}','right',True)
-    for j,col in enumerate(COLORS):
+    for j,col in enumerate(a.spec['inks']):
         a.box(f'swatch-{j}',62+7*j,10,7,3.1,col,lw=.33)
     for j,t in enumerate(CUTS):
         a.label(f'edge-{j}',69+7*j,16,fmt(t),'center',size=S.READOUT)
@@ -136,7 +133,7 @@ def waterfall(a, rows):
         a.label(f'count{j}',35,y,len(vals),'right',True,size=S.LABEL)
         seq=sorted(vals)
         for k,v in enumerate(seq):
-            a.box(f'count-mark{j}-{k}',37+1.47*k,y-1,1.18,2,tone(v),lw=.23)
+            a.box(f'count-mark{j}-{k}',37+1.47*k,y-1,1.18,2,a.tone(v),lw=.23)
 
 
 def ranks(b, rows):
@@ -152,14 +149,14 @@ def ranks(b, rows):
         left,right=[p[uid] for p in pos]
         band=[(22+26*t,left+(right-left)*t*t*(3-2*t)) for t in np.linspace(0,1,65)]
         pts=[(x,v-.83) for x,v in band]+[(x,v+.83) for x,v in reversed(band)]
-        b.path('band-'+uid,pts,tone(delta),WHITE if delta else BLACK,.38)
+        b.path('band-'+uid,pts,b.tone(delta),WHITE if delta else BLACK,.38)
     for uid,x,y,delta in rows:
         left,right=[p[uid] for p in pos]
         b.label('l-'+uid,4,left,uid,'center',size=S.READOUT)
         b.label('r-'+uid,66,right,uid,'center',size=S.READOUT)
         for j,(value,cy,cx,ex) in enumerate(((x,left,14.4,22),(y,right,55.6,48))):
             b.label(f'rmse{j}-'+uid,cx,cy,f'{float(value):.3f}','center',size=S.READOUT)
-            b.dot(f'anchor{j}-'+uid,ex,cy,tone(delta),1.93)
+            b.dot(f'anchor{j}-'+uid,ex,cy,b.tone(delta),1.93)
     return [[r[0] for r in s] for s in ordered]
 
 
@@ -182,9 +179,9 @@ def scatter(c, rows):
     unit=6.8/peak
     for j in range(1,9):
         for t in [1,2]:
-            counts=Counter(tone(r[3]) for r in rows if j/2 <= r[t] < (j+1)/2)
+            counts=Counter(c.tone(r[3]) for r in rows if j/2 <= r[t] < (j+1)/2)
             start=0.
-            for k,col in enumerate([*COLORS,WHITE]):
+            for k,col in enumerate([*c.spec['inks'],WHITE]):
                 if not counts[col]:
                     continue
                 length=unit*counts[col]
@@ -199,7 +196,7 @@ def scatter(c, rows):
     if size<.95:
         raise ValueError('Overlapping observations: add a detail inset or enlarge the scatter.')
     for uid,before,after,delta in rows:
-        c.dot('obs-'+uid,x(before),y(after),tone(delta),size,.34)
+        c.dot('obs-'+uid,x(before),y(after),c.tone(delta),size,.34)
     for j,(uid,u,v,d) in enumerate((rows[0],rows[-1])):
         sign=1 if j==0 else -1
         cx,cy=x(u),y(v)
@@ -221,8 +218,8 @@ def differences(d, rows):
         d.label(f'tick-label-{t}',6.9,sy(t),fmt(t),'right')
     # Each observation contributes 1/n to a common-bandwidth density, even in small bins.
     start=np.zeros_like(curve)
-    for k,col in enumerate([*COLORS[:3],WHITE,*COLORS[3:]]):
-        keep=[tone(p)==col for _,_,_,p in rows]
+    for k,col in enumerate([*d.spec['inks'][:3],WHITE,*d.spec['inks'][3:]]):
+        keep=[d.tone(p)==col for _,_,_,p in rows]
         if not any(keep):
             continue
         end=start+np.exp(-.5*((grid[None,:]-delta[keep,None])/bw)**2).sum(axis=0)/len(rows)
@@ -242,7 +239,7 @@ def differences(d, rows):
         if cx is None:
             raise ValueError("Enlarge the point strip for this density of observations.")
         occupied.append((cx,cy))
-        d.dot('difference-'+uid,cx,cy,tone(pct),1.4)
+        d.dot('difference-'+uid,cx,cy,d.tone(pct),1.4)
     q1,med,q3=np.quantile(delta,[.25,.5,.75])
     d.line('iqr',[(25,sy(q1)),(25,sy(q3))],1.65)
     d.line('mid',[(23.68,sy(med)),(26.32,sy(med))],1.55)
@@ -251,7 +248,7 @@ def differences(d, rows):
     return dict(bandwidth=bw,quartiles=[q1,med,q3])
 
 
-def render(source,name):
+def render(source,name,palette=None):
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,39}',name):
         raise ValueError('Invalid output stem')
     rows=read_pairs(source)
@@ -262,7 +259,8 @@ def render(source,name):
     signs=[sum(v>0 for *_,v in rows),sum(v<0 for *_,v in rows)]
     if signs != [9,14] or rows[11][3] <= -37:
         raise ValueError("Move the inset keys before changing the 9 / 14 / 1 split or extending bars under them.")
-    rules=dict(palette=CARD,labels=Counter('abcd'),numbers=0,numeric_values=[],bindings={},appearance={},images=[])
+    key, inks, tints = signed_scale(palette)
+    rules=dict(palette=key,inks=inks,tints=tints,labels=Counter('abcd'),numbers=0,numeric_values=[],bindings={},appearance={},images=[])
     a,b,c,d=[Marks(k,rules) for k in range(4)]
     waterfall(a,rows)
     ordering=ranks(b,rows)
@@ -284,5 +282,6 @@ if __name__=='__main__':
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('csv',type=Path)
     cli.add_argument('--name',default='B04')
+    cli.add_argument('--palette',help='Two endpoints or six original inks, from negative to positive')
     args=cli.parse_args()
-    print(render(args.csv,args.name)['bindings_verified'],'verified')
+    print(render(args.csv,args.name,args.palette)['bindings_verified'],'verified')

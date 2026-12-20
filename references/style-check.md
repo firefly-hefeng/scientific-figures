@@ -2,7 +2,7 @@
 
 ## 作图前
 
-1. 为每张主图定一套已批准的色卡和语义映射。主体以色卡原值绘制，黑白用于结构、文字、纸色、对比及符号轮廓。需要区分承载层与观测点时按下节登记固定浅色。连线和误差线优先黑色。色阶不足时用有明确边界的分档、形状、线型或拆面，并保存分界依据。禁止拼色卡、擅自添加灰色、自动调亮、插值渐变或透明叠色。用户另给色表时，在项目内的 palettes.py 副本登记原值和来源。
+1. 从八套色板的全部原色中按科研语义和参考图为本图逐项选色，允许跨卡。主体以色卡原值绘制，黑白用于结构、文字、纸色、对比及符号轮廓。需要区分承载层与观测点时按下节登记固定浅色。连线和误差线优先黑色。色阶不足时用有明确边界的分档、形状、线型或拆面，并保存分界依据。禁止擅自添加灰色、自动调亮、插值渐变或透明叠色。用户另给色表时，在项目内的 palettes.py 副本登记原值和来源。
 2. 先写必要文字清单。各面只有确实需要的编号、对象、条件、刻度、轴与单位、样本量、统计量、色条、图例、尺度。删除标题、解释句、峰值点评、引导语和等义复述。三处读者能共用的图例只放一处。图外图注能省则省，确有需要只写一条短语。另存来源、算法、统计定义、限制与必要的完整投稿图注。
 3. 用输入数据、统计输出和刻度设计构造规则，单独审查每个非数字标签及其允许出现次数。禁止从待验 SVG 反向自动放行全部标签。只要修改输入或分析设计，就依据变更重审清单。
 
@@ -14,33 +14,27 @@
 
 ## 有来源的浅色
 
-用 `palettes.tint(spec, source, percent)` 在绘制前登记。只接受本卡原色或结构黑，源色占比为 25、40、60、80 之一。逐通道计算 `floor((source × percent + 255 × (100 − percent) + 50) / 100)`，在编码 sRGB 中生成不透明实色。规则中的 `tints` 由输出 HEX 指向 `[源 HEX, 占比]`，检查时独立重算。不同于光照模型，不能用来修改显微图、表达数值间的连续插值或补造类别。另用 `appearance` 锁定具体位置，确保图例与对象一致。
+用 `palettes.tint(spec, source, percent)` 在绘制前登记。只接受本图所选原色或结构黑，源色占比为 25、40、60、80 之一。逐通道计算 `floor((source × percent + 255 × (100 − percent) + 50) / 100)`，在编码 sRGB 中生成不透明实色。规则中的 `tints` 由输出 HEX 指向 `[源 HEX, 占比]`，检查时独立重算。不同于光照模型，不能用来修改显微图、表达数值间的连续插值或补造类别。另用 `appearance` 锁定具体位置，确保图例与对象一致。
 
 没有登记的颜色仍会报错。使用 `--strict-colors` 或规则 `strict_colors: true` 时不接受任何派生色。即便指定原色，也要复看灰度、浅色边界和相邻小标记。无描边的闭合面登记 `stroke: "none"`，检查时也会查找上层继承的描边。
 
 ## 按名称复用项目配色
 
-以多阶段流向和占比图为例。先把所有阶段出现的状态名列全。以下命令在项目目录运行，同名颜色文件已存在时拒绝覆盖。
+先查看用户参考图，记录希望保留的**关系**，例如一系列同等重要的处理需要区分，只有一个条件需要强调，或正负两端在相同绝对量时要有相近的视觉重量。参考图片取样只是近似目标。在 44 个原色中选适合这幅图的集合。允许单色、同卡和跨卡，原始卡名只作来源。不要按图型直接套卡，也不要轮换、抽签或为了混卡而混卡。
+
+1. 运行 `python -B scripts/palettes.py --list` 查看全库。逐个确定组名和角色，保留本稿中已登记的映射。未用过的角色结合本轮场景单独选色。
+2. 最简名称表是 `{"colors":{"组名":"#RRGGBB","另一组名":"#RRGGBB"}}`，每个占位色号换成不同的真实原色。可跨卡。将该文件传给 `--color-map`。组名区分大小写。只画子集时允许保留全集。原有包含 `palette` 的单卡文件继续限定该卡，不想限制时去掉该字段。配色表不能有重复键、漏组或重色。需要多组共色时，选用单色或重点标记功能。填色、核心点和图例需同时回查。
+3. 不依赖名称的入口可用 `--palette` 传一个带引号的参数，内容为原色 HEX，以英文逗号分隔，按图型说明的角色顺序排列。传单个卡名仅在明确限制来源时使用。R 与 Python 可以读相同的名称表。验收规则中的 `palette` 同样接受逗号串。启用 `--strict-colors` 时只允许原色及结构黑白。没有指定任何颜色时，绘图脚本保留兼容路径，按可见度和间距给出技术试样，未感知参考，不能直接替 Agent 做决定。
+
+生成名称表时需要给出所选原色或参考色，只有名称不会自动配色。辅助工具支持如下调用。下方变量由本次实际参考决定。不要把文档示例或图库排列当成配方。
 
 ```sh
-python /path/to/skill/scripts/palettes.py --palette Garnet --labels Laminar Mixed Turbulent --out states.json
-python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --name P --unit Channels --mode percent --edition main --color-map states.json
-python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --name F --unit Channels --mode flow --edition main --color-map states.json
+python -B scripts/palettes.py --list
+python -B scripts/palettes.py --labels A B C --targets "$a" "$b" "$c" --cvd --out candidate.json
+python -B scripts/palettes.py --labels A B C --palette "$chosen" --cvd --levels 100 40 --out groups.json
 ```
 
-[palettes.py](../scripts/palettes.py) 从指定单卡的全部不重复排列中提出一版供试印的配色，按输入顺序看相邻关系。原色、80% 填色和 60% 流带分别在彩色与灰度下比较。已安装 colorspacious 时可在第一条命令加 `--cvd`，把两种色觉模拟一同纳入。每对色以三个 sRGB 通道中最大的绝对差作为筛查值，先最大化所有视图中最难区分的一对，再提高相邻色差和整体间隔。平局按卡内顺序取第一组。它没有看到你的实际叠加、字号和面积，不能代替渲染。序列和有方向的数值使用专用色阶。
-
-白底曲线、小点和窄线段另用 `python /path/to/skill/scripts/palettes.py --palette Garnet --lines --labels West East --out traces.json`。先筛掉与白底对比度低于 3∶1 的原色。达到 4.5∶1 的原色足够时，优先在其中按实色间距选配。可加 `--cvd`。这是本工具的试印起点，深底、文字和原始影像另核。色数不足时改用深色卡、拆面或自行明确分配形状和线型。已有名称表时先核对原色，保持原有语义。浅色可加深色轮廓，必要时整组调整并复验。流带单独用 `--flow`。
-
-流图的浅色带直接接触其他状态的深色节点。用 `python /path/to/skill/scripts/palettes.py --flow --labels Laminar Mixed Turbulent --out flow.json` 额外比较 60% 来源色与 100% 目标色，两个方向都查。未指定卡时只在这一步比较有足够颜色的分类卡，跳过有序的 Bathymetry，最后仍只选一张。支持 2–4 个状态，允许搭配 `--cvd` 或指定 `--palette`。已有约定时复用原表，不能为单幅图擅自调换既有色义。
-
-也可以手工给出完整的 UTF-8 文件，例如
-
-```json
-{"palette":"Garnet","colors":{"Laminar":"#4E1945","Mixed":"#8CBF87","Turbulent":"#3E608D"}}
-```
-
-名称须与数据完全一致。可以提供本图没有出现的组，以便筛选时仍沿用原表。禁止重复键、重色、混卡或缺组。显式传入的 `--palette` 必须与表内相同。画前规则和读数记录中的 `color_key` 保存原色映射及输入文件 SHA-256。保存原文件，后续图不要重新生成映射。主图不同角色仍可使用登记过的白底浅色。全图必须逐色完全相同时加 `--strict-colors`。
+`--targets` 每个名称给一个参考 HEX。按 sRGB 到 D65 CIELAB 的欧氏距离，用最小总距离匹配互不重复的内置原色。它只帮忙找近色，不分析图片和统计语义。精确指定时直接用 `--palette` 明列所选原色，不再传 `--targets`。若选择 `--lines`，白底细线需达到 3∶1，自动筛查在足够时优先 4.5∶1。流带单独使用 `--flow`，比较 2–4 个状态在原色、80% 和 60% 填色及跨节点的最弱间隔。`--cvd` 使用[可选的 colorspacious](finishing.md) 额外看两种红绿色觉模拟。缺少该包时先去掉此参数筛查灰度，说明色觉模拟未完成。按本次图层实际使用的比例传 `--levels`。例如原色点叠四成浅柱用 `100 40`，节点与六成流带用 `--flow --levels 100 60`，严格原色图用 `100`。逐档检查，流带额外比较不同档之间的节点与色带。程序只提示，不改动选定色号。近色提示使用最大通道差，不能代替实图检查。若浅填色冲突，优先保留语义与布局，调整原色后一起复看关联图。深底文字在修订时可能随之反白，纯试色检查若提示差异，须核实仅前景色改变并另查几何。保留同表不同用色的实绘校样、取舍理由和最终名称表。
 
 ### 看数据任务再决定谁用色
 
@@ -51,11 +45,11 @@ python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/co
 
 ## 清单示例
 
-下面是一张两轴、三刻度、一个样本量标签的示例。labels 记录完整字符串与次数，numbers 是所有纯数字文本的总次数，建议同时给出 numeric_values 逐值校验。Unicode 负号与连字符分别匹配。
+下面以一张双轴、每轴三个刻度和一个样本量标签的图说明字段。将下列示例中的 `#RRGGBB` 换成本题为 A 组所选的同一原色。labels 记录完整字符串与次数，numbers 是所有纯数字文本的总次数，建议同时给出 numeric_values 逐值校验。Unicode 负号与连字符分别匹配。
 
 ```json
 {
-  "palette": "Estuary",
+  "palette": "#RRGGBB",
   "labels": {"Time (h)": 1, "Signal (a.u.)": 1, "n = 24": 1},
   "numbers": 6,
   "numeric_values": ["0", "1", "2", "0", "5", "10"],
@@ -72,7 +66,7 @@ python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/co
   "bindings": {
     "item0_item0_estimate-A": {"text": "1.40"},
     "item0_item0_interval-A": {"points": [[82, 36], [99, 36]]},
-    "item0_item0_samples-A": {"uses": [[83, 21], [95, 31]], "fill": "#257D8B"},
+    "item0_item0_samples-A": {"uses": [[83, 21], [95, 31]], "fill": "#RRGGBB"},
     "item0_item0_group-A": {"text": "Group A", "at": [14, 36]}
   }
 }
@@ -90,13 +84,13 @@ python /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/co
 
 ## 核对颜色的含义和线型
 
-同一套色卡内的两个颜色对调，整图色卡检查可能仍然通过。可在清单中增加下列字段，与 `bindings` 并用。图例和数据图元的期望值来自同一套设计参数。
+所选原色之间对调，整图色卡检查可能仍然通过。可在清单中增加下列字段，与 `bindings` 并用。图例和数据图元的期望值来自同一套设计参数。
 
 ```json
 {
   "appearance": {
-    "item0_item0_groupA": {"fill": "#257D8B", "stroke": "#000000", "stroke-width": 0.4},
-    "item0_item1_keyA": {"fill": "#257D8B"},
+    "item0_item0_groupA": {"fill": "#RRGGBB", "stroke": "#000000", "stroke-width": 0.4},
+    "item0_item1_keyA": {"fill": "#RRGGBB"},
     "item0_item0_ref": {"stroke-dasharray": [2.1, 1.68]},
     "item0_item1_index": {"font-size": 9.7, "font-weight": 700}
   }

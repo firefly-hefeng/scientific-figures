@@ -13,7 +13,7 @@ import re
 
 from lxml import etree as ET
 import layout_guard
-from palettes import palettes
+from palettes import resolve, resolve_roles
 import studio
 import style_guard
 
@@ -25,7 +25,6 @@ RADIUS = 22
 REGIONS = {2: {'10': (17, 32), '01': (67, 32), '11': (42, 32)},
            3: {'100': (16, 27), '010': (68, 27), '001': (42, 61),
                '110': (42, 19), '101': (27.5, 44), '011': (56.5, 44), '111': (42, 35.5)}}
-CARDS = {'Canopy': (5, 3, 4), 'Estuary': (1, 5, 2)}
 BLACK, WHITE = '#000000', '#FFFFFF'
 
 
@@ -153,12 +152,19 @@ class Plan:
         return ('ab'[self.index], self.offset, 0, width, height, self.plot, self.notes)
 
 
-def plan(data, palette):
+def plan(data, palette=None, *, color_map=None):
     n = len(data.names)
     height = 78 if n == 3 else 61
-    inks = [palettes[palette][i] for i in CARDS[palette][:n]]
+    # A colour that works in a filled bar can disappear on the unfilled rings.
+    if palette is None and color_map is None:
+        palette, inks = resolve(None, n, role='lines', labels=data.names)
+        mapping = None
+    else:
+        palette, inks, mapping = resolve_roles(palette, data.names, color_map)
     spec = dict(palette=palette, labels=Counter(), numbers=0, numeric_values=[],
                 bindings={}, appearance={}, images=[])
+    if mapping:
+        spec['color_key'] = mapping
     a, b = Plan(0, 0, spec), Plan(1, SPLIT, spec)
     labels = [(26, 4.2), (58, 4.2), (42, 76.4)] if n == 3 else [(27, 7.6), (57, 7.6)]
     for i, (x, y) in enumerate(labels):
@@ -220,14 +226,12 @@ def check_rings(svg, n):
     return rings
 
 
-def draw(path, name, palette='Canopy'):
+def draw(path, name, palette=None, *, color_map=None):
     if not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_-]{0,47}', name) or re.fullmatch(
             r'(?i:con|aux|prn|nul|com[1-9]|lpt[1-9])', name):
         raise ValueError('Use a safe file stem (letters, digits, _ or -, maximum 48 characters)')
-    if palette not in CARDS:
-        raise ValueError(f'Choose one palette from {list(CARDS)}')
     data = read_members(path)
-    panels, spec, height = plan(data, palette)
+    panels, spec, height = plan(data, palette, color_map=color_map)
     style = studio.assemble_checked(name, 180, height, panels, Panel, rules=spec)
     master = Path('figures')/name
     svg = master.with_suffix('.svg')
@@ -246,11 +250,13 @@ def draw(path, name, palette='Canopy'):
                   shared_definition='Members of this set in at least two sets, counted once per row',
                   segment_denominator='union', circle_areas='Schematic. A zero denotes an empty region even where circles overlap.',
                   centers_mm=rings,
-                  radius_mm=RADIUS, palette=palette, thin_segments_under_0_2_mm=thin,
+                  radius_mm=RADIUS, palette=spec['palette'], thin_segments_under_0_2_mm=thin,
                   bindings=style['bindings_verified'], appearance=style['appearance_verified'],
                   layout_review=layout['review'], python=platform.python_version(),
                   matplotlib=studio.mpl.__version__, script_sha256=studio.sha(__file__),
                   png_sha256=studio.sha(master.with_suffix('.png')))
+    if 'color_key' in spec:
+        report['color_key'] = spec['color_key']
     (book/(name+'-counts.json')).write_text(json.dumps(report, indent=2)+'\n', encoding='utf8')
     return report
 
@@ -259,10 +265,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('csv', type=Path, help='UTF-8 CSV with unique id and two or three 0/1 columns')
     parser.add_argument('--name', default='venn', help='Output file stem in the working directory')
-    parser.add_argument('--palette', choices=CARDS, default='Canopy')
+    parser.add_argument('--palette', help='Card name or comma-separated built-in HEX values in set column order')
+    parser.add_argument('--color-map', type=Path, help='JSON colour key by exact set name')
     args = parser.parse_args()
     try:
-        report = draw(args.csv, args.name, args.palette)
+        report = draw(args.csv, args.name, args.palette, color_map=args.color_map)
     except (OSError, ValueError, csv.Error) as problem:
         parser.error(str(problem))
     print(f"figures/{args.name}.pdf | union {report['union']} | excluded all-zero: {report['excluded_all_zero']}")

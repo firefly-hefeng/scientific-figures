@@ -23,16 +23,9 @@ make_alluvial <- function(data, unit, card, opts) {
     states <- unique(c(t(values)))
     k <- length(states)
     if (k < 2L || k > 4L) stop("Use 2-4 states")
-    colors <- if (is.null(opts$colors)) {
-        order_card <- if (length(card) >= 5L) c(2, 4, 5, 1) else seq_along(card)
-        card[order_card[seq_len(k)]]
-    } else opts$colors[states]
-    if (anyNA(colors) || anyDuplicated(colors)) stop("Supply a different colour for every state")
-    colors <- unname(colors)
+    colors <- unname(figure_colours(opts, states))
     ribbons <- if (opts$strict) colors else vapply(colors, function(x) opts$tint(x, 60), "", USE.NAMES = FALSE)
-    rgb <- grDevices::col2rgb(colors) / 255
-    lum <- c(.2126, .7152, .0722) %*% ifelse(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055)^2.4)
-    ink <- ifelse(c(lum) < sqrt(.0525) - .05, "#FFFFFF", "#000000")
+    ink <- figure_foreground(colors)
     code <- toupper(substr(states, 1L, 1L))
     if (anyDuplicated(code) || any(!grepl("^[A-Z]$", code))) code <- LETTERS[seq_len(k)]
 

@@ -79,6 +79,29 @@ class SeriesTests(unittest.TestCase):
         folder = self.cli(svg,'--design',design,*args,code=code)
         return self.load(folder/'review.json')
 
+    def test_color_survives_process_change_and_checks_the_live_journal(self):
+        def choice(ink):
+            return dict(reference='Muted marker on paper',reason='Retain the same cohort ink',colors={'A':ink})
+        def plate(name,ink):
+            svg=self.pair(name)
+            svg.write_text(svg.read_text('utf8').replace('<circle ',f'<circle fill="{ink}" '),'utf8')
+            return svg
+        a,b='#3E4F94','#257D8B'
+        first=self.plan('One',color=choice(a))
+        stale=self.plan('Two',color=choice(b))
+        self.finish(plate('First',a),first)
+        before=self.journal.read_bytes()
+        changed=plate('Second',b)
+        result=self.finish(changed,stale,code=1)
+        self.assertIn('Colour changed',result['series']['errors'][0])
+        self.finish(changed,self.plan('Two'),code=1)
+        fresh=self.plan('Two',color=choice(a))
+        self.assertEqual(self.load(fresh)['color_history'],{'A':a})
+        self.finish(changed,fresh,code=1)
+        self.assertEqual(before,self.journal.read_bytes())
+        self.finish(plate('Third',a),fresh)
+        self.assertEqual(self.load()['records'][1]['actual_inks'],[a])
+
     def test_one_per_process_two_preplanned_rounds_and_real_exception(self):
         p1 = self.plan('First')
         p2 = self.plan('Second')

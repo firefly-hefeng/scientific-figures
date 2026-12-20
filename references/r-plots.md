@@ -11,7 +11,7 @@
 | 哪些行列相似，哪些值缺测 | [r_heatmap.R](../scripts/r_heatmap.R) · ComplexHeatmap | 原量纲欧氏距离，平均连接。只用完整行建两棵树。部分缺测行按原序另放，× 表示缺测。右侧分子为正值数，分母含真零。导出叶序、合并和树高。|
 | 哪些集合组合精确共现 | [r_upset.R](../scripts/r_upset.R) · ComplexHeatmap UpSet | 按集合个数分段，再按精确组合数降序。集合总量拆成独占和共享。全零成员单列 None，保留 ID。用并集核对横向各柱之和。|
 | 批次分布的峰和尾部如何变化 | [r_distribution.R](../scripts/r_distribution.R) · ggplot2 + ggridges | 分组顺序取首次出现。共用指定高斯核带宽、481 点网格及纵向倍率。短刻痕标原始值，较长刻痕标重复值，核密度尾部不代表超限人数。|
-| 各组有哪些真实观测 | 同一分布脚本 · ggplot2 + ggbeeswarm | 每个 ID 一个点，只横向避让。右侧窄箱为 Q1 到 Q3，横线为中位数，按 R type 7 插值。导出逐点表和各组分位数。|
+| 各组有哪些真实观测 | 同一分布脚本 · ggplot2 + ggbeeswarm | 每个 ID 一个点，只横向避让。按每组点云与窄箱的总宽度对齐组名中心。右侧窄箱为 Q1 到 Q3，横线为中位数，按 R type 7 插值。导出最终逐点位置、箱体左右边界与各组分位数。|
 | 同一对象贯穿哪些阶段 | [r_alluvial.R](../scripts/r_alluvial.R) · ggplot2 + ggalluvial | 每条带表示一条完整路径，色调始终对应起点。各阶段节点按当前状态着色。下表每列一种路径，连续同状态合并，最底行是次数。带交叉时查下表。只有分阶段总数时不能还原个体流向。|
 
 ## 用随附模拟表试绘
@@ -24,14 +24,26 @@ python scripts/r_plots.py ridge references/inputs/deviation.csv --unit "Thicknes
 python scripts/r_plots.py swarm references/inputs/film.csv --unit "Film thickness (nm)" --out trial/R03
 python scripts/r_plots.py alluvial references/inputs/composition_paths.csv --unit Channels --out trial/R04
 python scripts/r_plots.py upset references/inputs/upset.csv --unit Particles --out trial/R05
-python scripts/r_plots.py heatmap references/inputs/profile.csv --unit "Pearson r" --width 89 --palette Porcelain --strict-colors --out trial/R06
 ```
+
+## 从参考图确定颜色
+
+五个入口均从[全部内置原色](style-check.md#按名称复用项目配色)中选色。先看参考图的主色与背景、相邻面板和要保留的关联，在各图的实际位置决定颜色。按项目分组名传入 `--color-map groups.json`，或按本图的语义顺序传入 `--palette "#RRGGBB,#RRGGBB"`，将占位值换成真实的内置色号。不同色卡的原色可组合。传入单个色卡名称会主动限制可选范围。未指定颜色的试绘使用与 Python 共用的技术筛选，只供初看。正式出图应记录选择依据并在实际图上复核。
+
+| 入口 | 颜色含义与顺序 |
+|---|---|
+| ridge、swarm | 按组名绑定。显式颜色列表遵循表中组名首次出现顺序。仅传一个 HEX 可让各组使用同色，由位置和文字区分。 |
+| alluvial | 按状态名绑定，首次出现顺序按行读取各阶段。色带采用起始状态的颜色，节点采用当前状态的颜色。 |
+| upset | `single` 对应仅一个集合，`shared` 对应多个集合。传两个原色时按此顺序。 |
+| heatmap | 两端用 `negative`、`positive`，或给出 `-3`、`-2`、`-1`、`1`、`2`、`3` 六档。负值在前，两侧向零靠近时逐渐变浅。白色零点独立，缺测用 ×。同一映射中不得混用两种键。 |
+
+在名称表中用 `colors` 对象保存各名称与原始 HEX 值。表中的其他分类可保留供下一幅图使用。热图给定两个原色时会由两端向零派生 60% 和 25% 填色。热图使用 `--strict-colors` 限制纯原色时，应明确指定六个原色。热图和流图的文字、蜂群图的中位线都按所在底色亮度选黑或白。各图原稿保留 `code/options.json` 中的颜色、派生配方或映射文件摘要，便于跨次复验。
 
 ## 替换数据
 
 - 通用参数包括 `--name`、`--font`、`--width`（89–180 mm）、`--palette` 和 `--strict-colors`。使用 UTF-8 单行记录、互异的列名和简短标签。默认字体优先 Arial，其次 Liberation Sans 或 DejaVu Sans。先确认字形和粗体可用。宽度不够时调整栏宽或分面。Cairo 画幅取最近的整点，两种设备使用同一尺寸，宽高与指定值各差至多约 0.18 mm。
-- 矩阵首列为唯一行名，后接 2–8 列同量纲数值。3–30 行，至少三行完整，空格位用空字段，最多三位小数。`--step` 指定每侧三档的单档宽度，绝对值不超过其三倍。零单独显示。Garnet 负蓝正红并派生浅色，锁原色须用 Porcelain。空间紧时列名转 55°。树的左右排列可能有等价解，跨图核对通过 ID 追踪。
-- 集合表首列 id，后接 3–6 列严格的 0 或 1。可选 Canopy、Estuary。组合塞不下时拆面，避免暗中截掉小组合。
+- 矩阵首列为唯一行名，后接 2–8 列同量纲数值。3–30 行，至少三行完整，空格位用空字段，最多三位小数。`--step` 指定每侧三档的单档宽度，绝对值不超过其三倍。空间紧时列名转 55°。树的左右排列可能有等价解，跨图核对通过 ID 追踪。
+- 集合表首列 id，后接 3–6 列严格的 0 或 1。组合塞不下时拆面，避免暗中截掉小组合。
 - 分布表用 id,group,value，连续测量，每个独立单位出现一次，最多六组，每组不超过 250 条。山脊每组至少八条、三个不同值。`--bw` 用测量单位指定。保留有意义的组序，名义分类不默认暗示趋势。
 - 流向表首列为唯一 id 或正整数 count，随后是 2–5 个阶段，2–4 种状态，每行一条完整路径。相同路径加总。至少两条不同路径。若对象在中间失访，应事先明确定义状态与分母。分布和流向都能复用[按名称固定的色表](style-check.md#按名称复用项目配色)。
 - 项目已有合适的 R 包时保留对象和统计定义。网络可按已有节点与边表检查 ggraph/igraph，系统树可按原树检查 ggtree，环形连接可按原始配对权重检查 circlize。它们没有接入上述五个入口。调用前另查已装版本的帮助、对象结构和坐标，保留直接的数量对照。不得用默认配色和标签替代排版复核。
@@ -39,6 +51,8 @@ python scripts/r_plots.py heatmap references/inputs/profile.csv --unit "Pearson 
 ## 项目自写 ggplot2 图
 
 从[共用设置](production.md)读取项目的 `style.json`。使用 [r_style.R](../scripts/r_style.R) 给局部图对象加主题，保留原生统计图层。下例假定 `d` 有 `group`、`time` 和 `signal` 列，组名已登记。先从设计确定整数刻度 `xt`、`yt`，用命名向量 `shapes` 区分各组。时间点间有连续观测依据时才连线。
+
+未使用名称表时，可在生成样式时用 `--palette` 指定与组数相同的 HEX 列表，按首次出现顺序绑定。若只选了色卡，先查看 `s$card`，用 `figure_colours(s, d$group, swatches = chosen)` 传入自行选好的无名称 HEX 向量。将返回的命名颜色随读数保存。跨轮次遇到组序变化或子集时，改用名称表。已登记的映射不允许被 `swatches` 覆盖。
 
 ```r
 source("/path/to/skill/scripts/r_style.R")

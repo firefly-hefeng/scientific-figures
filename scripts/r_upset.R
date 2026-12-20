@@ -30,8 +30,7 @@ make_upset <- function(data, unit, card, opts) {
   totals <- cbind(single = singles, shared = set_sizes - singles)
   overview <- c(unit, "Union", "One set", "Shared", "None")
   amounts <- c(nrow(bits), sum(keep), sum(degree == 1), sum(degree > 1), sum(!keep))
-  inks <- if (is.null(opts$palette) || opts$palette == "Canopy") card[c(4, 6)] else
-    if (opts$palette == "Estuary") card[c(5, 2)] else stop("Use Canopy or Estuary for UpSet")
+  inks <- unname(figure_colours(opts, c("single", "shared")))
   colours <- ifelse(k == 1, inks[1], inks[2])
   inactive <- if (isTRUE(opts$strict)) "#000000" else opts$tint("#000000", 25)
   groups <- paste(levels, ifelse(levels == 1, "set", "sets"))

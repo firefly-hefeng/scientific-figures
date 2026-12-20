@@ -18,15 +18,15 @@
 命令行和 Python 的 `render()` 均默认生成主图 `main`。主图优先让读者看到组间比较、观测分布和误差范围。指定 `--edition detail` 保留带描边的柱、逐项汇总读数和空心观测点。两版都从零起柱，使用同一组原始值、顺序、刻度和区间定义。两版均可指定 `--estimate-digits` 精度和 `--strict-colors` 原色约束。
 
 ```sh
-python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/sorption.csv --name D01 --unit "Sorption (mg/g)" --error sd --width 180 --palette Estuary --edition main
-python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_grouped.csv --name D02 --unit "Yield (%)" --width 180 --palette Canopy --edition main
-python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_signed.csv --name D03 --unit "Change (pp)" --horizontal --width 89 --palette Garnet --edition main
+python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/sorption.csv --name D01 --unit "Sorption (mg/g)" --error sd --width 180 --edition main
+python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_grouped.csv --name D02 --unit "Yield (%)" --width 180 --edition main
+python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_signed.csv --name D03 --unit "Change (pp)" --horizontal --width 89 --edition main
 ```
 
 - **独立重复**。主图用较窄的浅色柱、原色实心点和细端帽。有系列名时，图例把点与柱放在同一色块中。若各系列内每柱样本量固定，系列名旁各写一次 n。只要有系列的样本量随类别改变，就在每柱下标明。D01 的 40 个模拟单位分布在 8 柱中，每柱 4–6 个。复现逐柱数值详图时，将 `main` 改为 `detail` 并加 `--estimate-digits 1`。
 - **分层比较**。主图缩小同组柱的间距，区段间留白，括线端点对齐首末柱。纵柱保留显式零标记，省略其余汇总端值。需要逐项查数时用详图。已有观测和误差资料始终保留。
 - **有方向的变化**。主图用瘦横柱和带符号的端值，在数轴下标短单位。单系列有正负值时使用对称刻度。过长的类别可按词分成两行，不能完整排下时需扩宽、缩短标签或拆面。
-- **色卡与实物尺寸**。主图的每个柱色均来自单张色卡。白底上按 40% 原色绘制重复点模式的柱，Pollen 用 60%，汇总柱用 80%。导出的颜色完全不透明，换算依据保存在规则文件的 `tints`。指定 `--edition main --strict-colors` 即保留主图布局，仅用色卡原色及黑白。详图默认用原色。
+- **配色和对比**。先根据比较对象和参考图从全部内置原色中选色。常规主图白底上按 40% 原色绘制重复观测柱，汇总柱用 80%，详图用原色。混色为不透明填充，配方保存在规则文件的 `tints`。加 `--strict-colors` 保留版式，仅用所选原色及黑白。深色柱内的点轮廓和误差线反白，柱外保留黑色轮廓和线。按最终尺寸检查最密集的重复点、柱边与端帽。
 
 逐点避让先沿数值从小到大试排，遇阻时反向再排。主图的点半径从 1 mm 开始，按需试 0.9、0.8、0.72、0.62、0.56 mm。查数版从 0.72 mm 开始。整图与图例共用半径。主图的误差帽全宽取柱宽一半。仍然过密会停止出图，保留原表并考虑展开为[分布图](distribution.md)。无随机抖动，观测的数值坐标不变。
 
@@ -59,7 +59,7 @@ C,23
 
 可选精度为 0–4 位小数。省略 `--estimate-digits` 即保留原先的逐点图。标注放在观测和误差线最外端的上方，负均值向下标。脚本会检查组距和文字宽度。空间不足时可将宽度改为 180 mm 或拆分图面。若非零均值或误差经舍入会显示为零，须增加小数位或先统一换算单位。零均值不画柱面积，零误差不画虚构的端帽，保留全部原始观测。审计表逐柱记录 `n`、未舍入的 `error_radius`、读数 `estimate` 及其定位依据 `estimate_limit` 和 `estimate_y_mm`。
 
-**版面**　`--width 89` 或 `--width 180` 指定毫米栏宽。省略栏宽时，横柱或总数不超过六柱先用 89 mm。更多柱的主图按系列数和类别数自动收紧画幅，最多 180 mm。逐柱统计标注和查数版的多柱图保留 180 mm。主图同一类内的相邻柱间距约为单柱宽的 9.5%，类别间约 50%，跨分段约 125%，柱宽达到上限或需给文字留位时按实际版面复核。横柱支持汇总值与 `series`，外层分段和逐点模式用纵柱。可选 `--palette` 为 Estuary、Canopy、Porcelain、Pollen、Garnet、Lilac。重复观测主图默认用 Estuary，三个及以上系列用 Canopy，查数版用 Pollen。无系列名时各柱共用一种颜色，省去单独的 Sample 图例。各柱样本量相等时只列一次，否则按柱列出。指定 `--palette Pollen` 可保留灰色单系列。汇总默认用 Estuary。未锁色的主图若未另选色卡，单列有负值的汇总改用 Garnet，至少三个系列的汇总改用 Canopy。一个面最多 36 类、每类四系列，Pollen 上限为三系列。若标签长、点密或实际排不下，分面或改宽度后重试。文字须能被本机 Arial 或 DejaVu Sans 支持。原值非零时允许绝对值 10⁻⁹ 至 10¹²，极端量级应先换单位。
+**版面**　`--width 89` 或 `--width 180` 指定毫米栏宽。省略栏宽时，横柱或总数不超过六柱先用 89 mm。更多柱的主图按系列数和类别数自动收紧画幅，最多 180 mm。逐柱统计标注和查数版的多柱图保留 180 mm。主图同一类内的相邻柱间距约为单柱宽的 9.5%，类别间约 50%，跨分段约 125%，柱宽达到上限或需给文字留位时按实际版面复核。横柱支持汇总值与 `series`，外层分段和逐点模式用纵柱。无系列名时省去单独的 Sample 图例。各柱样本量相等时只列一次，否则按柱列出。一个面最多 36 类、每类四系列。若标签长、点密或实际排不下，分面或改宽度后重试。文字须能被本机 Arial 或 DejaVu Sans 支持。原值非零时允许绝对值 10⁻⁹ 至 10¹²，极端量级应先换单位。
 
 ## 核对早期样图
 
@@ -70,13 +70,15 @@ python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars.csv 
 python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_grouped.csv --name C02 --unit "Yield (%)" --edition detail
 python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_replicates.csv --name C03 --unit "Activity (U/ml)" --error sd --edition detail
 python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/bars_signed.csv --name C04 --unit "Change (pp)" --horizontal --edition detail
-python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/uptake.csv --name C14 --unit "Uptake (mg/g)" --error sd --estimate-digits 1 --width 180 --palette Estuary --edition detail
+python /path/to/skill/scripts/bars.py /path/to/skill/references/inputs/uptake.csv --name C14 --unit "Uptake (mg/g)" --error sd --estimate-digits 1 --width 180 --edition detail
 ```
 
 ## 检查母版
 
-**按名称分配颜色**　`--color-map names.json` 采用[固定配色表](style-check.md#按名称复用项目配色)。有 series 按系列绑定。无 series 的汇总或重复观测表若各柱值均非负，按 category 绑定。主图中原始点沿用原色，柱体采用同色浅填充。无系列的正负变化保留方向配色。主图横向正负端值保留正负号，白底对比足够的端值跟随系列色，零值用黑。Garnet 单系列正负汇总在主图和查数版均为负蓝正红，与同色矩阵方向相同。旧版该卡柱图的方向相反，不能混排两版。需要保留旧约定时复用原始项目版本。
+**为本图选色**　`--palette` 可接带引号的逗号分隔 HEX 序列，允许跨卡。顺序按系列首次出现的次序。无系列名时可传一种原色统一各柱，也可按类别首次出现的次序逐一指定。仅在需要限定范围时传单张卡名。省略颜色参数的命令用于检查数据和排版，正式出图前应对照参考图选定角色和原色。
 
-**单组强调**　例如给 D02 命令移除 `--palette Canopy` 并加 `--highlight "Batch B"`。可选 Garnet 深蓝、Pollen 金色或 Lilac 珊瑚色配中性灰。图例与柱体同步分配不同灰阶，组名仍按数据顺序。严格原色下多个背景系列不能用浅灰分开，应改用固定配色表。强调版的中性柱与强调色单独配比，保留原始观测和误差。Pollen 两系列重复观测主图指定强调后，灰色为原色，金色采用 80%，观测点采用 80% 结构黑。锁色时全用原卡。
+**按名称复用颜色**　`--color-map names.json` 采用[项目名称配色表](style-check.md#按名称复用项目配色)。有 `series` 按系列绑定，无系列名按 `category` 绑定。主图原始点保留所选原色。无系列且含负值的汇总柱在没有类别名称表时按方向着色，显式两色顺序为负、正，方向表用 `negative`、`positive`，也可复用[有符号矩阵](profile-matrix.md#配色和辨读)六档的两端。覆盖当前所有类别的名称表优先，数值跨零也保持类别色。使用方向表时，即使筛选后只剩正值，仍沿用正端色。横向端值保留正负号，白底对比充足时沿用该方向的原色，零值用黑。
+
+**单组强调**　例如给 D02 加 `--highlight "Batch B"`，同时用 `--palette` 明确指定背景与重点两种原色，顺序为背景、重点。强调与名称表互斥。主图重点组的观测点保留原色，带点的柱用 80% 原色。若存在多个背景系列，图例与柱体用同一背景原色的不同明度来区分，保持数据顺序。严格原色下多个背景系列须改用每系列独立原色的名称表。
 
 `bars.py` 复用 [waterfall.py](../scripts/waterfall.py) 的图层、文本测量与标注工具。由 [studio.py](../scripts/studio.py) 输出 `figures/` 中的 SVG、PDF 和 300 dpi PNG，`layers/` 中有底图和文字层。按对象生成的规则与样式、版面报告保存在 `lab-notebook/`。核对同目录下 `<name>-bars.json` 的版本 `edition`、输入摘要、刻度、系列、原始点及位置。颜色之外还应依靠固定系列顺序、方向及数字核查。重开 SVG 和 PDF，按[精修与打样](finishing.md)复看最小柱、端帽、符号和灰度。测试用例覆盖分组间距、区间定义、独立重复、负值及改动顶点后的拒绝行为。

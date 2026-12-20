@@ -60,6 +60,25 @@ class UpSetTests(unittest.TestCase):
         self.assertEqual(report["intersections"], 1)
         self.assertEqual(report["union"], 1)
 
+    def test_named_roles_match_in_keys_bars_and_members(self):
+        data = self.table("id,A,B,C\nx,1,0,0\ny,1,0,1\n")
+        key = Path("key.json")
+        key.write_text('{"colors":{"shared":"#8D2F25","single":"#58B6E9"}}', "utf8")
+        upset.render(self.source, "Mapped", color_map=key)
+        rules = json.loads(Path("lab-notebook/rules/Mapped.json").read_bytes())
+        self.assertEqual(rules["color_key"]["sha256"], upset.st.sha(key))
+        explicit, _ = upset.make_plan(data, "#58B6E9,#8D2F25")
+        for i, (mask, ink) in enumerate([("100", "#58B6E9"), ("101", "#8D2F25")]):
+            for spec in (rules, explicit.rules):
+                self.assertEqual(spec["appearance"][f"item0_item0_key-{i}"]["fill"], ink)
+                self.assertEqual(spec["appearance"]["item0_item0_bar-"+mask]["fill"], ink)
+                self.assertEqual(spec["bindings"]["item0_item0_in-"+mask]["fill"], ink)
+        self.assertTrue(check("figures/Mapped.svg", rules)["ok"])
+        key.write_text('{"colors":{"single":"#58B6E9"}}', "utf8")
+        with self.assertRaises(ValueError):
+            upset.render(self.source, "Unresolved", color_map=key)
+        self.assertFalse(Path("figures/Unresolved.svg").exists())
+
     def test_bindings_for_text_dots_bar_and_skip(self):
         self.table("id,A,B,C\nx,1,0,1\ny,1,0,1\nz,0,0,0\nw,0,1,0\n")
         report = upset.render(self.source, "case")

@@ -11,23 +11,42 @@ figure_style <- function(path) {
     stop("Missing or invalid physical dimensions")
   if (length(style$palette) != 1 || !length(style$card) ||
       !all(grepl("^#[A-F0-9]{6}$", style$card)) || anyDuplicated(style$card))
-    stop("Use an original studio.py palette")
+    stop("Use the colours recorded by studio.py")
   if (!is.null(style$colors)) {
     inks <- unlist(style$colors)
     keys <- names(inks)
     if (!length(inks) || is.null(keys) || any(!nzchar(keys) | keys != trimws(keys)) ||
         anyDuplicated(keys) || anyDuplicated(inks) || !all(inks %in% style$card))
-      stop("Use distinct named inks from the same palette")
+      stop("Use distinct named inks from the project selection")
     style$colors <- inks
   }
   style
 }
 
-figure_colours <- function(style, groups) {
+figure_colours <- function(style, groups, swatches = NULL) {
   keys <- unique(as.character(groups))
-  if (!length(keys) || anyNA(keys) || !all(keys %in% names(style$colors)))
-    stop("Supply a --color-map covering every plotted group")
-  style$colors[keys]
+  if (!length(keys) || anyNA(keys) || any(!nzchar(keys))) stop("Supply nonempty group names")
+  if (!is.null(style$colors)) {
+    if (!is.null(swatches)) stop("Do not override a project colour map")
+    if (!all(keys %in% names(style$colors))) stop("Supply a --color-map covering every plotted group")
+    inks <- style$colors[keys]
+  } else {
+    # Only an explicit HEX list specifies an order. A named card is a selection pool.
+    if (is.null(swatches) && startsWith(style$palette, "#")) swatches <- style$card
+    if (!is.character(swatches) || length(swatches) != length(keys) || !is.null(names(swatches)))
+      stop("Supply one unnamed selected swatch per group in first appearance order")
+    inks <- stats::setNames(toupper(swatches), keys)
+  }
+  if (anyNA(inks) || anyDuplicated(inks) || !all(inks %in% style$card))
+    stop("Every plotted group needs a distinct selected ink")
+  inks
+}
+
+# Choose black or white from each actual fill, including derived matrix levels.
+figure_foreground <- function(fills) {
+  rgb <- grDevices::col2rgb(fills) / 255
+  lum <- c(.2126, .7152, .0722) %*% ifelse(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055)^2.4)
+  ifelse(c(lum) < sqrt(.0525) - .05, "#FFFFFF", "#000000")
 }
 
 figure_theme <- function(style, angle = 0) {
@@ -100,7 +119,7 @@ figure_export <- function(plot, style, out, width, height, labels, evidence) {
       auto_unbox = TRUE, digits = NA, pretty = TRUE, na = "null", null = "null")
   save_json(list(labels = I(unname(chart$labels)), font = style$font, pt = pt, tints = tints,
                  colors = as.list(style$colors), color_key_sha256 = style$color_key_sha256,
-                 palette = style$palette, card = style$card, requested_mm = mm,
+                 palette = style$palette, card = I(unname(style$card)), requested_mm = mm,
                  versions = as.list(versions), R = R.version.string), "plan.json")
   save_json(chart$evidence, "readings.json")
   # Reuse the same stochastic layout on both devices, preserving caller state.

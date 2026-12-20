@@ -23,12 +23,11 @@ from matplotlib.textpath import TextToPath
 
 import studio as S
 import layout_guard
-from palettes import palettes
+from palettes import resolve_roles
 from style_guard import NUMBER
 
 WIDTH, HEIGHT = 180, 84
 LEFT, RIGHT, TOP, BOTTOM = 18, 179, 12, 64
-COLORS = {'Canopy': (5, 1, 3), 'Estuary': (1, 0, 5)}
 BLACK = '#000000'
 ZERO = Decimal(0)
 
@@ -180,9 +179,11 @@ class Artwork:
         self.shape(group, key, [(a, first), (b, first), (b, last), (a, last)], color)
 
 
-def plan(steps, unit, palette):
+def plan(steps, unit, palette=None, *, color_map=None):
+    palette, (total, plus, minus), mapping = resolve_roles(palette, ('balance', 'increase', 'decrease'), color_map)
     art = Artwork(palette)
-    total, plus, minus = [palettes[palette][i] for i in COLORS[palette]]
+    if mapping:
+        art.rules['color_key'] = mapping
     ticks, y = scale(steps)
     pitch = (RIGHT - LEFT) / len(steps)
     width = min(pitch * .65, 19)
@@ -238,21 +239,23 @@ def plan(steps, unit, palette):
     return art, records
 
 
-def waterfall(path, name, unit, palette='Estuary'):
+def waterfall(path, name, unit, palette=None, *, color_map=None):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,59}', name) or PureWindowsPath(name).is_reserved():
         raise ValueError('Choose a simple file stem without path separators')
     steps = read_steps(path)
     S.defaults()
     with localcontext() as ctx:
         ctx.prec = 220
-        art, ledger = plan(steps, unit, palette)
+        art, ledger = plan(steps, unit, palette, color_map=color_map)
     panel = ('', 0, 0, WIDTH, HEIGHT, art.paint(0), art.paint(1))
     report = S.assemble_checked(name, WIDTH, HEIGHT, [panel], rules=art.rules)
     pdf = Path('figures') / (name + '.pdf')
     layout = layout_guard.check(pdf, pdf.with_suffix('.svg'), WIDTH)
-    evidence = dict(unit=unit, palette=palette, source_sha256=S.sha(path), script_sha256=S.sha(__file__),
+    evidence = dict(unit=unit, palette=art.rules['palette'], source_sha256=S.sha(path), script_sha256=S.sha(__file__),
                     figure_sha256={ext: S.sha(pdf.with_suffix(ext)) for ext in ['.pdf', '.svg', '.png']},
                     matplotlib=S.mpl.__version__, rows=ledger)
+    if 'color_key' in art.rules:
+        evidence['color_key'] = art.rules['color_key']
     for suffix, data in [('layout', layout), ('ledger', evidence)]:
         (Path('lab-notebook') / f'{name}-{suffix}.json').write_text(
             json.dumps(data, ensure_ascii=False, indent=2, default=str) + '\n', encoding='utf8')
@@ -266,10 +269,11 @@ def main():
     parser.add_argument('csv', type=Path)
     parser.add_argument('--name', required=True)
     parser.add_argument('--unit', required=True)
-    parser.add_argument('--palette', choices=COLORS, default='Estuary')
+    parser.add_argument('--palette', help='Card name or comma-separated built-in HEX values for balance, increase, decrease')
+    parser.add_argument('--color-map', type=Path, help='JSON colour key for balance, increase and decrease')
     args = parser.parse_args()
     try:
-        report = waterfall(args.csv, args.name, args.unit, args.palette)
+        report = waterfall(args.csv, args.name, args.unit, args.palette, color_map=args.color_map)
     except (ValueError, OSError, csv.Error) as exc:
         parser.error(str(exc))
     print(args.name, 'bindings', report['bindings_verified'], 'appearance', report['appearance_verified'])

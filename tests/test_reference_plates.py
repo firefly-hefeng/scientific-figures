@@ -37,11 +37,11 @@ class ReferencePlateTests(unittest.TestCase):
             self.env.pop(key, None)
         self.env['MPLCONFIGDIR'] = str(self.temp / 'mpl')
 
-    def run_cli(self, folder, source, name):
+    def run_cli(self, folder, source, name, *options):
         cwd = self.temp / folder
         cwd.mkdir()
         proc = subprocess.run(
-            [sys.executable, '-X', 'utf8', '-B', str(self.script), str(source), '--name', name],
+            [sys.executable, '-X', 'utf8', '-B', str(self.script), str(source), '--name', name, *options],
             cwd=cwd, env=self.env, capture_output=True, encoding='utf-8', timeout=180,
         )
         return cwd, proc
@@ -83,6 +83,11 @@ class ReferencePlateTests(unittest.TestCase):
         self.assertAlmostEqual(layout['size_mm'][0], 180, places=2)
         self.assertEqual(layout['pdf_sha256'], digest(base.with_suffix('.pdf')))
         self.assertEqual(layout['svg_sha256'], style['svg_sha256'])
+        inks = '#4E1945,#719AAC,#E3EDE0,#FFE9BE,#E6B745,#3E4F94'
+        painted, proc = self.run_cli('custom colours', source, name, '--palette', inks)
+        self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+        report = json.loads((painted/'lab-notebook/rules'/(name+'.json')).read_bytes())
+        self.assertEqual(report['palette'], inks)
         return data, header, rows
 
     def rejected(self, header, rows, message):

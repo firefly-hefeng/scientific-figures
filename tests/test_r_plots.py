@@ -17,6 +17,7 @@ import pymupdf as pdf
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import r_plots
+from palettes import foreground, palettes, signed_scale
 
 
 CLI = [sys.executable, '-B', str(ROOT / 'scripts/r_plots.py')]
@@ -29,6 +30,39 @@ LIBS = {'heatmap': ['ComplexHeatmap'], 'upset': ['ComplexHeatmap'],
 def invoke(cwd, *args):
     return subprocess.run([*CLI, *args], cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, encoding='utf8', errors='replace', timeout=120)
+
+
+class ColorSelection(unittest.TestCase):
+    """Exercise the colour contract even when a site has no R installation."""
+
+    def test_no_upset_whitelist_and_no_fixed_sign_order(self):
+        for name, inks in palettes.items():
+            with self.subTest(name=name):
+                result = r_plots.plot_colors('upset', [], name)
+                self.assertEqual(set(result['colors']), {'single', 'shared'})
+                self.assertTrue(set(result['colors'].values()) <= set(inks))
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / 'project.json'
+            key.write_text(json.dumps({'colors': {
+                'positive': '#257D8B', 'negative': '#4E1945', 'Context': '#DDDDDD'}}), 'utf8')
+            result = r_plots.plot_colors('heatmap', [], color_map=key)
+            self.assertEqual(result['scale'][::5], ['#4E1945', '#257D8B'])
+            with self.assertRaises(ValueError):
+                r_plots.plot_colors('upset', [], color_map=key)
+
+    def test_explicit_cross_card_order_and_filtered_project(self):
+        paths = [['count', 'Start', 'End'], ['8', 'Up', 'Down'], ['7', 'Flat', 'Up']]
+        chosen = ['#E6B745', '#3E4F94', '#257D8B']
+        result = r_plots.plot_colors('alluvial', paths, ','.join(chosen))
+        self.assertEqual(result['colors'], dict(zip(['Up', 'Down', 'Flat'], chosen)))
+        with tempfile.TemporaryDirectory() as tmp:
+            key = Path(tmp) / 'project.json'
+            key.write_text(json.dumps({'colors': result['colors']}), 'utf8')
+            subset = [['id', 'group', 'value'], ['a', 'Flat', '1'], ['b', 'Up', '2']]
+            for kind in ['ridge', 'swarm']:
+                filtered = r_plots.plot_colors(kind, subset, color_map=key)
+                self.assertEqual(filtered['colors'], result['colors'])
+                self.assertTrue(filtered['key_sha256'])
 
 
 class RPlots(unittest.TestCase):
@@ -105,6 +139,42 @@ class RPlots(unittest.TestCase):
             self.assertEqual(info['observed'][i], sum(v is not None for v in values))
             self.assertEqual(info['positive'][i], sum(v > 0 for v in values if v is not None))
 
+    def test_heatmap_uses_python_signed_inks_and_tints(self):
+        key = self.temp / 'signs.json'
+        key.write_text('{"colors":{"positive":"#257D8B","negative":"#4E1945"}}', 'utf8')
+        info = self.draw('heatmap', 'profile', 'Pearson r', '--color-map', str(key))
+        _, inks, tints = signed_scale('#4E1945,#257D8B')
+        self.assertEqual(info['inks'], list(inks))
+        self.assertEqual(self.plan['tints'], tints)
+        self.assertEqual(self.plan['colors']['positive'], '#257D8B')
+        actual = ET.tostring(self.svg.getroot(), encoding='unicode')
+        for ink in inks:
+            self.assertIn('fill: '+ink, actual)
+
+    def test_distributions_support_deliberate_monochrome(self):
+        info = self.draw('ridge', 'deviation', 'Thickness (nm)', '--bw', '0.28',
+                         '--palette', '#719AAC')
+        self.assertEqual(self.plan['card'], ['#719AAC'])
+        self.assertEqual({group['fill'] for group in info['groups']}, {'#719AAC'})
+
+    def test_swarm_median_contrasts_with_each_strict_fill(self):
+        inks = ['#3E4F94', '#FAC795', '#257D8B', '#FAF9CB', '#9D9EA3']
+        info = self.draw('swarm', 'film', 'Thickness (nm)', '--strict-colors',
+                         '--palette', ','.join(inks))
+        self.assertEqual([g['box'] for g in info['groups']], inks)
+        medians = self.svg.findall('.//{*}line')
+        self.assertEqual(len(medians), len(inks))
+        for line, fill in zip(medians, inks):
+            self.assertIn(foreground(fill), line.get('stroke') or line.get('style'))
+
+    def test_upset_mixed_role_colours(self):
+        key = self.temp / 'roles.json'
+        key.write_text('{"colors":{"shared":"#4E1945","single":"#257D8B"}}', 'utf8')
+        info = self.draw('upset', 'upset', 'Particles', '--color-map', str(key))
+        self.assertEqual(self.plan['colors'], {'shared': '#4E1945', 'single': '#257D8B'})
+        for row in info['intersections']:
+            self.assertEqual(row['fill'], '#257D8B' if row['degree'] == 1 else '#4E1945')
+
     def test_ridges_count_ties_and_preserve_bandwidth(self):
         info = self.draw('ridge', 'deviation', 'Thickness deviation (nm)', '--bw', '0.28')
         self.assertEqual(info['bw'], .28)
@@ -116,10 +186,22 @@ class RPlots(unittest.TestCase):
 
     def test_swarm_preserves_measurements_and_quartiles(self):
         info = self.draw('swarm', 'film', 'Film thickness (nm)')
-        self.assertEqual(len(self.svg.findall('.//{*}circle')), len(self.rows))
+        dots = self.svg.findall('.//{*}circle')
+        labels = {label.text: label for label in self.svg.findall('.//{*}text')}
+        medians = self.svg.findall('.//{*}line')
+        self.assertEqual(len(dots), len(self.rows))
         self.assertCountEqual([(r['id'], float(r['value'])) for r in self.rows],
                               [(p['id'], p['value']) for p in info['points']])
-        for group in info['groups']:
+        start = 0
+        for group, line in zip(info['groups'], medians, strict=True):
+            cloud = dots[start:start+group['n']]
+            start += group['n']
+            left = min(float(c.get('cx')) - float(c.get('r')) for c in cloud)
+            right = float(line.get('x2'))
+            tick = float(labels[group['group']].get('x'))
+            self.assertAlmostEqual((left + right) / 2, tick, delta=.65)
+            self.assertLess(max(float(c.get('cx')) + float(c.get('r')) for c in cloud),
+                            float(line.get('x1')))
             values = [float(r['value']) for r in self.rows if r['group'] == group['group']]
             expected = statistics.quantiles(values, method='inclusive')
             for name, q in zip(('q1', 'median', 'q3'), expected):
@@ -180,10 +262,13 @@ class RPlots(unittest.TestCase):
         for pkg in ('ggplot2', 'svglite', 'systemfonts', 'jsonlite'):
             if self.packages[pkg] == 'missing':
                 self.skipTest(f'{pkg} is unavailable')
-        inks = {'Alpha': '#8D2F25', 'Beta': '#3E608D', 'Gamma': '#4E1945'}
-        (self.temp / 'key.json').write_text(json.dumps(dict(palette='Garnet', colors=inks)), 'utf8')
+        inks = {'Alpha': '#8D2F25', 'Beta': '#257D8B', 'Gamma': '#3E608D'}
+        (self.temp / 'key.json').write_text(json.dumps(dict(colors=inks)), 'utf8')
         subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/studio.py'),
                         '--style-out', 'style.json', '--color-map', 'key.json'], cwd=self.temp, check=True)
+        for name, palette in [('explicit', '#257D8B,#8D2F25'), ('named', 'Garnet')]:
+            subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/studio.py'),
+                            '--style-out', name+'.json', '--palette', palette], cwd=self.temp, check=True)
         script = self.temp / 'custom.R'
         script.write_text('''
 if (.Platform$OS.type == "windows") stopifnot(nzchar(Sys.getenv("PROCESSOR_ARCHITECTURE")))
@@ -193,7 +278,14 @@ source(commandArgs(trailingOnly = TRUE)[1], encoding = "UTF-8")
 s <- figure_style("style.json")
 d <- data.frame(batch = c("Beta", "Alpha"), x = c(1, 2), y = c(1, 2))
 inks <- figure_colours(s, d$batch)
-stopifnot(identical(unname(inks), c("#3E608D", "#8D2F25")),
+chosen <- c("#3E608D", "#8D2F25")
+named <- figure_style("named.json")
+stopifnot(identical(unname(inks), c("#257D8B", "#8D2F25")),
+          identical(figure_colours(figure_style("explicit.json"), d$batch), inks),
+          identical(unname(figure_colours(named, d$batch, chosen)), chosen),
+          inherits(try(figure_colours(named, d$batch), silent = TRUE), "try-error"),
+          inherits(try(figure_colours(named, d$batch, unname(inks)), silent = TRUE), "try-error"),
+          inherits(try(figure_colours(s, d$batch, chosen), silent = TRUE), "try-error"),
           identical(figure_colours(s, "Beta"), inks["Beta"]),
           inherits(try(figure_colours(s, "Absent"), silent = TRUE), "try-error"))
 p <- ggplot(d, aes(x, y, colour = batch)) +

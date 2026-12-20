@@ -310,6 +310,9 @@ if __name__ == '__main__':
                 cli.error('Use --plan separately, before drawing')
             decision = series.prepare(args.plan, args.out, args.series, args.prior)
             print('Journal:', (args.series or series.DEFAULT).resolve())
+            print('Manuscript colours:', decision['color_history'])
+            for issue in decision['color_issues']:
+                print('Resolve before drawing:', issue)
             print('Recent:', [(r['id'],r['families']) for r in decision['recent']])
             print('Suggested:', decision['suggestions'], 'Signals:', decision['signals'])
             print('Compare a rendered alternative or justify reuse.' if decision['signals']

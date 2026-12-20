@@ -9,11 +9,9 @@ from fractions import Fraction
 from pathlib import Path
 
 import layout_guard
-from palettes import palettes
+from palettes import resolve_roles
 from style_guard import NUMBER
 import studio as st
-
-CARDS = {'Estuary': (4, 1, 0), 'Canopy': (3, 5, 4)}
 
 
 def read_pairs(source):
@@ -55,7 +53,7 @@ def scale(values):
     return ticks
 
 
-def draw(source, name, unit, palette='Estuary'):
+def draw(source, name, unit, palette=None, *, color_map=None):
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,39}', name):
         raise ValueError('Use a short output name beginning with an ASCII letter')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ()/.-]{0,24}', unit):
@@ -68,11 +66,12 @@ def draw(source, name, unit, palette='Estuary'):
     bar_width = min(8., .78*step)
     if any((len(uid)*2.55 > step-.6) for uid, *_ in rows):
         raise ValueError('Shorten IDs to fit the column width')
-    if palette not in CARDS:
-        raise ValueError(f'Choose a palette from {list(CARDS)}')
-    increase, decrease, after = [palettes[palette][i] for i in CARDS[palette]]
+    palette, (increase, decrease, after), mapping = resolve_roles(
+        palette, ('increase', 'decrease', 'after'), color_map)
     rules = dict(palette=palette, labels=Counter(a=1, b=1), numbers=0,
                  numeric_values=[], bindings={}, appearance={}, images=[])
+    if mapping:
+        rules['color_key'] = mapping
     layers = [[[], []], [[], []]]
     offsets = [0, 64]
 
@@ -185,9 +184,11 @@ if __name__ == '__main__':
     parser.add_argument('csv',type=Path,help='id,before,after in the same ratio-scale units')
     parser.add_argument('--name',default='RankedChange')
     parser.add_argument('--unit',required=True,help='Measurement and unit, e.g. Error (mV)')
-    parser.add_argument('--palette',choices=CARDS,default='Estuary')
+    parser.add_argument('--palette', help='Card name or comma-separated built-in HEX values for increase, decrease, after')
+    parser.add_argument('--color-map', type=Path, help='JSON colour key for increase, decrease and after')
     args = parser.parse_args()
     try:
-        print(draw(args.csv,args.name,args.unit,args.palette)['bindings_verified'],'verified bindings')
+        report = draw(args.csv, args.name, args.unit, args.palette, color_map=args.color_map)
+        print(report['bindings_verified'], 'verified bindings')
     except (ValueError, csv.Error, OSError) as exc:
         parser.error(str(exc))

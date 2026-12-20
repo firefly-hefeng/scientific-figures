@@ -25,12 +25,14 @@
 在新的输出目录执行，将技能路径替换为本机安装位置。后两例读取同一份材料，分别回答四个阶段的构成与三次相邻转移。
 
 ```sh
-python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_counts.csv --mode count --name D07 --unit Grains --palette Lilac --edition main
-python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode percent --name D08 --unit Channels --palette Estuary --edition main
-python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode flow --name D09 --unit Channels --palette Estuary --edition main
+python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_counts.csv --mode count --name D07 --unit Grains --edition main
+python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode percent --name D08 --unit Channels --edition main
+python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode flow --name D09 --unit Channels --edition main
 ```
 
-切换版本或试色前换一个输出目录或 `--name`，避免覆盖已改过的图。`--unit` 是计数对象名称，默认 `Units`。不使用名称配色表时 `--palette` 可选 Estuary、Lilac、Canopy 和 Porcelain。2–5 类默认 Estuary，6 类只用 Porcelain。主图的百分比色段和图例统一用 80% 原色加白底。转移图用 60% 原色绘流带，节点保留原色。Lilac 计数主图的第 1、3 类在原色下与相邻类灰度接近，堆叠段和图例分别使用 60%、40% 原色，短比例条仍用原色。固定层序与下表行序，灰度下按文字复核。计数图分隔线用 40% 黑色，细条以 25% 同类色铺满 100% 长度作参照。所有混色固定为不透明色并在绘制前登记。加 `--strict-colors` 限于原卡和黑白，此时计数图保留比例细条并移除浅色底轨。明细图沿用原色。
+切换版本或试色前换一个输出目录或 `--name`，避免覆盖已改过的图。`--unit` 是计数对象名称，默认 `Units`。以上命令可先检查数据与几何。正式出图时，根据状态含义和参考图从全部内置原色中选色。用 `--palette` 传带引号、逗号分隔的原色 HEX，按状态首次出现顺序分配，允许跨卡。明确需要限制来源时才传单张卡名。
+
+计数主图的堆叠、图例和比例条共用状态原色。比例条共用最浅状态色的 25% 浅色底轨作满量程参照。占比主图的色段和图例用 80% 原色。转移主图用 60% 来源色绘流带，节点保留原色。浅色均按白底混合后登记为不透明填充。加 `--strict-colors` 限于所选原色和黑白，计数图保留比例条并移除底轨。明细图沿用原色。
 
 堆叠支持 2–10 组、2–6 类。流带支持 2–5 个阶段、2–4 类，要求表中有完整轨迹。非零节点过矮或流带低于 0.42 mm 时会提示扩图或另用矩阵，不擅自增厚。窄列使用与矩阵左侧对应的序号。
 
@@ -38,15 +40,15 @@ python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs
 
 ## 跨图对照颜色
 
-如果图组包含流向图，首次拟定颜色时用 `palettes.py --flow` 同时比较节点与流带，必要时加 `--cvd`。同一状态在占比、计数、流图复现时，为全集生成一份[配色表](style-check.md#按名称复用项目配色)，每次传 `--color-map states.json`。可使用任一张有足够原色的卡，状态按名称匹配，灰度下仍按文字和行序核对。计数主图的堆叠和键使用映射原色，细条共用最浅类别色的 25% 浅色底轨。转移带继承来源的颜色，跨过节点后只对应新一段的来源。百分比和流带仍使用各自的浅色比例，严格模式不派生浅色。内嵌计数或百分比按实际底色切换黑白字，移出色块后仍为黑字。
+同一状态在占比、计数、流图复现时，为状态全集保存一份[名称配色表](style-check.md#按名称复用项目配色)，每次传 `--color-map states.json`，换序和筛选时按名称匹配。流向图可用 `palettes.py --flow` 比较节点与流带，必要时加 `--cvd`。每段转移带继承该段的来源色，穿过节点后按新来源重新着色。内嵌计数或百分比按实际底色切换黑白字，移出色块后仍为黑字。灰度下依靠层序、对应行和文字核对。
 
 ## 核对早期样图
 
 [六张样图](series-gallery.png)中 C05 的分类计数与比例可用明细版复核。C06 同理。
 
 ```sh
-python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_counts.csv --mode count --name C05 --unit Grains --palette Lilac --edition detail
-python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode percent --name C06 --unit Channels --palette Estuary --edition detail
+python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_counts.csv --mode count --name C05 --unit Grains --edition detail
+python -B /path/to/skill/scripts/composition.py /path/to/skill/references/inputs/composition_paths.csv --mode percent --name C06 --unit Channels --edition detail
 ```
 
 **C07 的细条按行内百分比缩放。** 早期图中的矩阵数字是计数，带框细条是条件比例。同为 44 的两格在旧图上条长不同。仅在复核这一版时用下列 Python 代码显式传 `edition=None`，核对记录中的 `legacy_flow` 应为真。当前命令行的两种版式都按计数缩放。
@@ -60,7 +62,7 @@ sys.path.insert(0, str(root / "scripts"))
 from composition import render
 
 render(root / "references/inputs/composition_paths.csv", "C07", "flow",
-       unit="Channels", palette="Estuary", edition=None)
+       unit="Channels", edition=None)
 ```
 
 ## 输出与核对

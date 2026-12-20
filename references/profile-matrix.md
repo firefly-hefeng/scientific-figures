@@ -20,13 +20,13 @@ python /path/to/skill/scripts/profile_matrix.py /path/to/skill/references/inputs
 python /path/to/skill/scripts/profile_matrix.py /path/to/skill/references/inputs/profile.csv --view bars    --name D11 --unit "Pearson r"
 python /path/to/skill/scripts/profile_matrix.py /path/to/skill/references/inputs/profile.csv --view cluster --name D12 --unit "Pearson r"
 python /path/to/skill/scripts/profile_matrix.py /path/to/skill/references/inputs/profile.csv --view atlas --edition main --focus A09 --name D13 --unit "Pearson r"
-python /path/to/skill/scripts/profile_matrix.py /path/to/skill/references/inputs/profile.csv --view atlas --edition main --focus A09 --palette Garnet --step 0.3 --name D13G --unit "Pearson r"
+python /path/to/skill/scripts/profile_matrix.py /path/to/skill/references/inputs/profile.csv --view atlas --edition main --focus A09 --step 0.3 --name D13Step --unit "Pearson r"
 ```
 
 - 默认主图用于比较结构。热图只给行最低值与真零标数，负值格保留减号或带符号读数。柱列按长度和方向读。小于 0.45 mm 的非零柱补上读数，不拉长柱身。≥4 列且 ≥10 行时，长度不超过 10 mm 的短行名在两端各印一次。聚类图右侧标出范围两端与正值数 / 观测数。用 `--edition detail` 查逐格值与范围端点。主图和查数版分开目录保存。锁定原色时加 `--strict-colors`。
 - `--focus` 只用于 atlas，传表内一个真实行名。例中 A09 在 Central 为真零，菱形中心落在零线上。c 包括没有参与聚类的行的已观测值，仅作水平避让，不改变纵坐标。缺测不补点。逐列中位数由各列全部可用值计算，偶数取中间两值的算术平均。若点实在排不开会停止，可用 cluster 单独显示。放入版芯前核对实际高度，行数多时应分页或改选视图。
 - `--unit` 默认为 `Value`。标为 `Pearson r` 时拒绝超出 [−1, 1] 的数值。程序从已算好的读数出发，不从原始数据计算系数。若估计精度是主问题，应另给区间和样本量，不宜单交本图。
-- `--step` 为正数，零点两侧各三档的边界分别为一步、两步、三步。未给时选择足以容纳全部值的档宽，示例为 0.3。跨图比较应显式固定相同步长。绝对值精确命中边界归入靠零的一档。矩阵负值用冷色、正值用暖色，真零留白并在查数版标值，叉号表示缺测。发散条视图按方向着色，长度编码绝对值。
+- `--step` 为正数，零点两侧各三档的边界分别为一步、两步、三步。未给时选择足以容纳全部值的档宽，示例为 0.3。跨图比较应显式固定相同步长。绝对值精确命中边界归入靠零的一档。矩阵负值与正值分侧编码，真零留白并在查数版标值，叉号表示缺测。发散条视图按方向着色，长度编码绝对值。
 - 每项最低值和正值比例按已观测项计算，真零进入分母。严禁把不同覆盖下的最低值理解成同等证据。例中 A17 有两个并列最低值 −0.11，正值为 2/4，West 缺测。
 
 ## 核对早期样图
@@ -55,17 +55,16 @@ render(root / "references/inputs/profile.csv", "C10", "cluster",
 
 ## 配色和辨读
 
-默认 `--palette Porcelain` 保留原有的低饱和六档。想在密集矩阵中突出较大偏离时，可选 `--palette Garnet`。先确定零点有明确含义，再设定共同的 `--step`。正负表示量的方向，不代表好坏、显著性或优先级。
+先确定零点有明确含义，再设定共同的 `--step`。正负表示量的方向，不代表好坏、显著性或优先级。根据项目语义和参考图从全部内置原色中选择两侧的颜色。允许跨卡。以上未指定颜色的命令用于检查布局。只有明确需要限制来源时才在 `--palette` 后传单张卡名。
 
-| 相对于零点的绝对值 | 负值 | 正值 | 格内读数 |
-|---|---|---|---|
-| 大于 0，至 1 步 | `#CFD7E3` | `#E3CBC9` | 黑字 |
-| 大于 1 步，至 2 步 | `#8BA0BB` | `#BB827C` | 黑字 |
-| 大于 2 步，至 3 步 | `#3E608D` | `#8D2F25` | 白字 |
+| 选色方式 | `--palette` 中带引号的逗号分隔 HEX 顺序 | `--color-map` 名称表的键 |
+|---|---|---|
+| 两端 | 最负、最正 | `negative`、`positive` |
+| 六档 | 最负至最正，跳过零 | `-3`、`-2`、`-1`、`1`、`2`、`3` |
 
-Garnet 用同张色卡的蓝与红，离零从近到远分别使用 25%、60% 和完整原色，按[白底实色配方](style-check.md)登记。热图、图例、范围端点圆点、分档范围条和逐项观测共用分界。带标签的深色格反白，主图中单独的负号也随底色切换。真零保留白底数值，缺测保留叉号。黑白阅读时可对照带符号的查数版，不能只凭两种色相的灰度判断方向。
+[名称表](style-check.md#按名称复用项目配色)按键匹配，不依赖 JSON 书写顺序。两种键选一种。传两端时，热图两侧从近零到远离零分别用 25%、60% 和完整原色，按[白底实色配方](style-check.md)登记。传六档时直接用原色，两侧都要越靠近零越亮。图例、范围端点圆点、分档范围条和逐项观测共用分界。深色格的读数与负号反白，真零留白，缺测用叉号。灰度阅读时对照带符号的查数版检查方向。
 
-`bars` 直接用两端的原色区分方向，量级由柱长表示，可与 `--strict-colors` 同用。`heat`、`cluster` 和 `atlas` 的 Garnet 六档需要浅色，若锁定原色请使用 Porcelain。记录文件的 `palette`、`strict_colors`、`tints` 和 `inks` 可供重建配色。`inks` 按从负到正的顺序列出两种柱色或六个非零档位，零与缺测的白底另计。
+`bars` 用两端原色区分方向，长度编码量级，可与 `--strict-colors` 同用。严格模式下，`heat`、`cluster` 和 `atlas` 需要六个原色，不能用两端混白生成中间档。记录文件的 `palette`、`strict_colors`、`tints` 和 `inks` 可供重建配色。`inks` 按从负到正的顺序列出两种柱色或六个非零档位，零与缺测的白底另计。
 
 ## 聚类与交付检查
 

@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pymupdf as pdf
 from mark_profile import different, profile
+from palettes import SOURCES, _unique_keys, paper_mix
 
 # These are starting points, not a quota. Repeated intervals can be essential.
 TASKS = {
@@ -26,7 +27,7 @@ DEFAULT = Path('lab-notebook/figure-series.json')
 
 
 def _load(path):
-    return json.loads(Path(path).read_text('utf-8-sig'))
+    return json.loads(Path(path).read_text('utf-8-sig'), object_pairs_hook=_unique_keys)
 
 
 def _json(obj):
@@ -41,12 +42,66 @@ def _text(value):
     return isinstance(value, str) and bool(value.strip()) and len(value) <= 500
 
 
+def validate_color(choice):
+    required = {'reference', 'reason', 'colors'}
+    if (not isinstance(choice, dict) or not required <= choice.keys() <= required | {'change'}
+            or not all(_text(choice[k]) for k in choice.keys()-{'colors'})):
+        raise ValueError('color needs reference, reason, colors and optionally a reason for change')
+    colors = choice['colors']
+    if not isinstance(colors, dict) or not colors:
+        raise ValueError('Supply source inks keyed by scientific role')
+    for name, ink in colors.items():
+        if (not _text(name) or name != name.strip() or not name.isprintable() or
+                not isinstance(ink, str) or ink.upper() not in SOURCES):
+            raise ValueError('Use exact role names and original built-in HEX values')
+
+
+def color_history(records):
+    # Group identity persists beyond the six-figure window used for chart diversity.
+    known = {}
+    for entry in records:
+        if 'color' in entry:
+            validate_color(entry['color'])
+            for role, value in entry['color']['colors'].items():
+                known[role] = value.upper()
+    return known
+
+
+def check_color(records, design, actual=None, *, exported=None):
+    previous = color_history(records)
+    choice = design.get('color')
+    if not choice:
+        # Older plans and illustrations without colour must remain inspectable.
+        if actual is not None and actual:
+            return ['Declare color.reference, color.reason and color.colors before registering a colour figure']
+        return []
+    planned = {label: ink.upper() for label,ink in choice['colors'].items()}
+    errors = []
+    for label, ink in planned.items():
+        if exported and label in exported and exported[label] != ink:
+            errors.append(f'Exported colour for {label} disagrees with design: {exported[label]} vs {ink}')
+        if label in previous and previous[label] != ink and not choice.get('change'):
+            errors.append(f'Colour changed for {label}: {previous[label]} -> {ink}. Reuse it or explain color.change')
+    if actual is not None:
+        sources = set(planned.values())
+        key = ','.join(sorted(sources))
+        permitted = {paper_mix(key,c,p) for c in sources | {'#000000'} for p in (25,40,60,80)}
+        unexpected = set(actual) - sources - permitted
+        if unexpected:
+            errors.append('Unplanned SVG inks: ' + ', '.join(sorted(unexpected)))
+        if not any(c in actual or any(paper_mix(key,c,p) in actual for p in (25,40,60,80)) for c in sources):
+            errors.append('None of the planned source inks or their paper tints appear in the SVG')
+    return errors
+
+
 def validate(design):
     required = {'id', 'question', 'task', 'unit', 'readout', 'family', 'alternative'}
-    if not isinstance(design, dict) or not required <= set(design) <= required | {'panels', 'important'}:
-        raise ValueError('Design needs ' + ', '.join(sorted(required)) + ', optional panels and important')
+    if not isinstance(design, dict) or not required <= set(design) <= required | {'panels', 'important', 'color'}:
+        raise ValueError('Design needs ' + ', '.join(sorted(required)) + ', optional panels, important and color')
     if not all(_text(design[k]) for k in required) or not re.fullmatch(r'[\w.-]{1,64}', design['id']):
         raise ValueError('Use a stable ID and nonempty text fields (up to 500 characters)')
+    if 'color' in design:
+        validate_color(design['color'])
     if type(design.get('important', False)) is not bool or not isinstance(design.get('panels', []), list):
         raise ValueError('important must be boolean and panels must be an array')
     for panel in design.get('panels', []):
@@ -192,6 +247,8 @@ def prepare(source, out, series=None, prior_dir=None):
         baseline = next((r['digest'] for r in book['records'] if r['id'] == design['id']), None)
         result = dict(project=book['project'], design=design, baseline=baseline, skipped=skipped,
                       recent=history, suggestions=TASKS[design['task']], signals=assess(design, history))
+        result['color_history'] = color_history(book['records'])
+        result['color_issues'] = check_color(book['records'], design)
         result['signature'] = _digest(result)
         out.mkdir(exist_ok=True, parents=True)
         with (out/'plan.json').open('x', encoding='utf8') as f:
@@ -249,7 +306,13 @@ def provenance(record, pdf_path):
             kind = kinds[suffix]
             if not kind or not isinstance(details.get('unit'), (str, type(None))):
                 continue
-            return dict(source_sha256=digest, unit=details.get('unit'), family=kind)
+            result = dict(source_sha256=digest, unit=details.get('unit'), family=kind)
+            key = details if suffix == 'r' else details.get('color_key')
+            table = key.get('colors') if isinstance(key, dict) else None
+            if isinstance(table, dict) and table and all(isinstance(c, str) and c.upper() in SOURCES
+                                                         for c in table.values()):
+                result['colors'] = {label: c.upper() for label, c in table.items()}
+            return result
         except (OSError, ValueError, AttributeError):
             continue
     return None
@@ -292,7 +355,9 @@ def decide(book, plan, record, alternative, *, reason=None, keep=None, select='p
         same = [r['id'] for r in previous if r.get('palette') == record['palette']]
     else:
         same = []
-    errors = []
+    actual = record.get('inks', []) if 'color_history' in plan or 'color' in design else []
+    errors = check_color(book['records'], design, actual,
+                         exported=record.get('provenance', {}).get('colors'))
     current = next((r['digest'] for r in book['records'] if r['id'] == uid), None)
     if current not in (plan.get('baseline'), record['svg_sha256']):
         errors.append('A newer revision exists for this ID. Re-plan against the current figure')
@@ -345,6 +410,9 @@ def register(book, decision, record):
                  families=families(design, record['geometry']), palette=record['palette'],
                  question=design['question'], unit=design['unit'], readout=design['readout'],
                  pdf_sha256=record['print']['pdf_sha256'], keep=decision['keep'], reason=decision['reason'])
+    if 'color' in design:
+        saved['color'] = design['color']
+        saved['actual_inks'] = record['inks']
     if 'alternative' in decision:
         saved['other_digest'] = decision['alternative']['svg_sha256']
     # A revision replaces its logical figure. Replaying an unchanged figure preserves recency.

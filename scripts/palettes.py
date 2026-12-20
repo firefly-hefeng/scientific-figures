@@ -1,4 +1,4 @@
-﻿import hashlib
+import hashlib
 import json
 from pathlib import Path
 
@@ -15,9 +15,12 @@ palettes={key:['#'+v for v in row.split()] for key,row in [
 ('Garnet','8D2F25 4E1945 CB9475 8CBF87 3E608D 909291')]}
 
 
+SOURCES = {ink: name for name, card in palettes.items() for ink in card}
+
+
 def paper_mix(card, source, percent):
     """Flatten a measured fraction of one ink onto white in encoded sRGB."""
-    if (card not in palettes or source not in (*palettes[card], '#000000')
+    if (source not in (*pool(card), '#000000')
             or type(percent) is not int or percent not in (25, 40, 60, 80)):
         raise ValueError('Use one original card ink or black, and 25, 40, 60 or 80 percent')
     channels = [int(source[j:j+2], 16) for j in (1, 3, 5)]
@@ -66,120 +69,294 @@ def _unique_keys(items):
     return obj
 
 
+def pool(palette):
+    """Expand a named restriction or an ordered, explicitly selected list of source inks."""
+    if isinstance(palette, str) and palette in palettes:
+        return list(palettes[palette])
+    if not isinstance(palette, str):
+        raise ValueError('Expected a card name or comma-separated source HEX values')
+    inks = [part.strip().upper() for part in palette.split(',')]
+    if len(set(inks)) != len(inks) or any(ink not in SOURCES for ink in inks):
+        raise ValueError('Use distinct original HEX values from the eight cards')
+    return inks
+
+
 def named_colors(path, labels, palette=None):
-    """Resolve a project key by exact name. Supersets are valid for filtered plots."""
+    """Bind exact names across subsets. An optional named card restricts this project only."""
     raw = Path(path).read_bytes()
     data = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=_unique_keys)
-    if not isinstance(data, dict) or set(data) != {'palette', 'colors'}:
-        raise ValueError('Expected a JSON object with palette and colors')
-    card, table = data['palette'], data['colors']
-    if not isinstance(card, str) or card not in palettes or palette not in (None, card):
-        raise ValueError('Unknown palette or conflict with --palette')
+    if not isinstance(data, dict) or set(data) not in ({'colors'}, {'palette', 'colors'}):
+        raise ValueError('Expected colors and optionally palette')
+    table = data['colors']
     if not isinstance(table, dict) or not table:
         raise ValueError('Expected a nonempty name-to-HEX object in colors')
+    if 'palette' in data and not isinstance(data['palette'], str):
+        raise ValueError('Invalid palette')
+    card = data.get('palette', palette)
+    allowed = pool(card) if card is not None else SOURCES
+    if palette is not None and card != palette and pool(palette) != allowed:
+        raise ValueError('Conflicting palette restrictions')
     colors = {}
     for name, value in table.items():
-        if not name.strip() or name != name.strip() or not name.isprintable():
+        if not name or name != name.strip() or not name.isprintable():
             raise ValueError('Use exact nonempty labels without surrounding whitespace')
-        if not isinstance(value, str) or value.upper() not in palettes[card]:
-            raise ValueError(f'{name!r} must use an original {card} swatch')
+        if not isinstance(value, str) or value.upper() not in allowed:
+            raise ValueError(f'{name!r} must use an available original swatch')
         colors[name] = value.upper()
     if len(set(colors.values())) != len(colors):
         raise ValueError('Use distinct swatches for distinct names')
     missing = set(labels) - colors.keys()
     if missing:
         raise ValueError(f'Unmapped labels: {sorted(missing)}')
-    return dict(palette=card, colors=colors, sha256=hashlib.sha256(raw).hexdigest())
+    return dict(palette=card or ','.join(colors.values()), colors=colors, sha256=hashlib.sha256(raw).hexdigest())
+
+
+def _line_pool(inks, n, explicit):
+    eligible = [ink for ink in inks if 1.05 / (luminance(ink) + .05) >= 3]
+    if len(eligible) < n:
+        raise ValueError('Too few inks with 3:1 contrast on white. Use darker marks or split the panel')
+    strong = [ink for ink in eligible if 1.05 / (luminance(ink) + .05) >= 4.5]
+    return strong if len(strong) >= n and not explicit else eligible
+
+
+def _gaps(inks, lines=False, flow=False, cvd=False, levels=None):
+    """Worst channel separation over the intended uses. This is only a screening measure."""
+    import numpy as np
+    rgb = np.array([list(bytes.fromhex(c[1:])) for c in inks], dtype=int)
+    if levels is not None and (not levels or len(set(levels)) != len(levels)
+                               or any(v not in (25, 40, 60, 80, 100) for v in levels)):
+        raise ValueError('Check the actual fill strengths, using distinct percentages: 100, 80, 60, 40, 25')
+    strengths = levels or ([100] if lines else [100, 80, 60])
+    rgb = np.array([(rgb*p+255*(100-p)+50)//100 for p in strengths], dtype=np.uint8)
+    # The no-option rendering path also runs in portable subsets without proof_colors.py.
+    gray = np.array([[round(255 * (12.92*y if y <= .0031308 else 1.055*y**(1/2.4)-.055))
+                      for y in (luminance('#'+bytes(c).hex()) for c in t)] for t in rgb])
+    views = [rgb, np.repeat(gray[:, :, None], 3, axis=2)]
+    if cvd:
+        from proof_colors import simulate
+        views += [simulate(rgb, m) for m in ('deuteranomaly','protanomaly')]
+    values = np.stack(views).astype(int)
+    gap = np.abs(values[:, :, :, None, :] - values[:, :, None, :, :]).max(axis=-1).min(axis=(0, 1))
+    if flow:
+        # A ribbon can touch another state's solid node. Compare different strengths too.
+        for a in range(len(strengths)):
+            for b in range(a+1,len(strengths)):
+                cross = np.abs(values[:,a,:,None,:] - values[:,b,None,:,:]).max(axis=-1).min(axis=0)
+                gap = np.minimum(gap, np.minimum(cross, cross.T))
+    return gap
+
+
+def _spread(inks, n, role, cvd):
+    """Legacy calls with no design get a reproducible technical proof, never a chart preset."""
+    if n == 1:
+        # A single unassigned solid must remain visible against white and black.
+        return [max(inks, key=lambda c: min(1.05/(luminance(c)+.05), (luminance(c)+.05)/.05))]
+    if role == 'signed':
+        # Seek distinct directions with similar weight, even when printed in grayscale.
+        def balance(pair):
+            a, b = pair
+            return sum(abs(x-y) for x,y in zip(bytes.fromhex(a[1:]),bytes.fromhex(b[1:]))) * (
+                1-max(luminance(a),luminance(b)))
+        from itertools import combinations
+        return list(max(combinations(inks, 2), key=balance))
+    gaps = _gaps(inks, lines=role=='lines', flow=role=='flow', cvd=cvd)
+    if role == 'highlight':
+        # First the less chromatic context, then a discernible accent on white.
+        def emphasis(pair):
+            a, b = pair
+            rgb = bytes.fromhex(inks[a][1:])
+            return (255-max(rgb)+min(rgb)) * (1-luminance(inks[b])) * gaps[a,b]
+        from itertools import permutations
+        return [inks[i] for i in max(permutations(range(len(inks)), 2), key=emphasis)]
+    # Maximin with multiple starts. Avoid enumerating 44! / (44 - n)! full permutations.
+    options = []
+    for seed in range(len(inks)):
+        order = [seed]
+        remaining = set(range(len(inks))) - {seed}
+        while len(order) < n:
+            best = max(remaining, key=lambda i: (min(gaps[i,j] for j in order), gaps[i,order[-1]], -i))
+            order.append(best)
+            remaining.remove(best)
+        distances = [gaps[i,j] for pos,i in enumerate(order) for j in order[:pos]]
+        adjacent = [gaps[i,j] for i,j in zip(order,order[1:])]
+        options.append(((min(distances), min(adjacent), sum(adjacent), sum(distances)), order))
+    return [inks[i] for i in max(options, key=lambda x:x[0])[1]]
+
+
+def resolve(palette, n, *, role='category', labels=(), cvd=False):
+    """Explicit HEX takes precedence over screening. No implicit card or chart-specific order."""
+    if role not in ('category','ordered','lines','flow','signed','highlight'):
+        raise ValueError('Unknown colour role')
+    if type(n) is not int or n < 1 or (role in ('signed','highlight') and n != 2):
+        raise ValueError('Invalid number of colour roles')
+    available = pool(palette) if palette is not None else sorted(SOURCES)
+    explicit = palette is not None and palette not in palettes
+    if not explicit and role in ('category', 'flow', 'highlight'):
+        # Screen near-paper fills on the actual white ground, before the spacing search.
+        visible = [h for h in available if 1.05/(luminance(h)+.05) >= 1.35]
+        if len(visible) >= n:
+            available = visible
+    if n > len(available):
+        raise ValueError('Not enough distinct source inks for the requested roles')
+    if explicit:
+        if len(available) != n:
+            raise ValueError(f'Provide exactly {n} source inks in role order, or supply a named map for a subset')
+        chosen = available
+        if role == 'lines':
+            _line_pool(chosen, n, True)
+    else:
+        if role == 'lines':
+            available = _line_pool(available, n, False)
+        if role == 'ordered' and n > 1:
+            by_light = sorted(available, key=luminance, reverse=True)
+            chosen = [by_light[round(i*(len(by_light)-1)/(n-1))] for i in range(n)]
+        else:
+            chosen = _spread(available, n, role, cvd)
+    if role == 'ordered' and any(luminance(a) <= luminance(b) for a,b in zip(chosen,chosen[1:])):
+        raise ValueError('Ordered inks must run from light to dark')
+    if labels and len(labels) != n:
+        raise ValueError('Supply one label per role')
+    return (palette if palette in palettes else ','.join(chosen)), chosen
+
+
+def resolve_roles(palette, labels, color_map=None):
+    if color_map is None:
+        return (*resolve(palette,len(labels),labels=labels), None)
+    mapping = named_colors(color_map, labels, palette)
+    inks = [mapping['colors'][label] for label in labels]
+    return ','.join(inks), inks, mapping
+
+
+def signed_selection(palette=None, color_map=None, *, mapping=None):
+    if mapping is None:
+        if color_map is None:
+            return palette, None
+        mapping = named_colors(color_map, [], palette)
+    colors = mapping['colors']
+    ends = ['negative','positive']
+    bins = ['-3','-2','-1','1','2','3']
+    if set(ends).intersection(colors) and set(bins).intersection(colors):
+        raise ValueError('Use endpoints or six signed bins, not both')
+    keys = ends if set(ends) <= colors.keys() else bins
+    if not set(keys) <= colors.keys():
+        raise ValueError('Supply negative and positive, or -3,-2,-1,1,2,3')
+    return ','.join(colors[name] for name in keys), mapping
+
+
+def signed_scale(palette, strict=False, bars=False):
+    """Negative-to-positive bins, white zero handled separately. Never interpolate across zero."""
+    explicit = palette is not None and palette not in palettes
+    candidates = pool(palette) if explicit else []
+    if explicit and len(candidates) not in (2,6):
+        raise ValueError('Supply two endpoints or six signed bins in negative-to-positive order')
+    if len(candidates)==6 or (strict and not bars and not explicit):
+        if not candidates:
+            pool_inks = sorted(pool(palette) if palette is not None else SOURCES, key=luminance)
+            if len(pool_inks)<6:
+                raise ValueError('Strict signed bins need six distinct originals')
+            selected = [pool_inks[round(i*(len(pool_inks)-1)/5)] for i in range(6)]
+            candidates = selected[::2] + selected[1::2][::-1]
+        light = list(map(luminance,candidates))
+        if not (light[0]<light[1]<light[2] and light[3]>light[4]>light[5]):
+            raise ValueError('For six signed bins, make each side lighter towards zero')
+        table = [candidates[0],candidates[-1]] if bars else candidates
+        return (palette if palette in palettes else ','.join(table)), table, {}
+    key, (negative,positive) = resolve(palette,2,role='signed')
+    if bars:
+        return key, [negative,positive], {}
+    if strict:
+        raise ValueError('Strict signed bins need six original HEX values instead of two endpoints')
+    spec = dict(palette=key)
+    return key, [negative,tint(spec,negative,60),tint(spec,negative,25),
+                 tint(spec,positive,25),tint(spec,positive,60),positive], spec['tints']
 
 
 def group_colors(labels, palette=None, color_map=None, highlight=None):
-    """Never infer a treatment or control. Use neutral context only on request."""
     if color_map is not None:
         if highlight is not None:
             raise ValueError('Choose --highlight or --color-map, not both')
         return named_colors(color_map, labels, palette)
     if highlight is None:
         return None
-    card = palette or 'Garnet'
-    pairs = {'Garnet': (5, 4), 'Pollen': (0, 1), 'Lilac': (1, 4)}
-    if card not in pairs:
-        raise ValueError('Highlight requires a neutral swatch. Use Garnet, Pollen or Lilac')
     if highlight not in labels or len(set(labels)) < 2:
         raise ValueError('Choose one existing label among two or more for --highlight')
-    neutral, accent = pairs[card]
-    return dict(palette=card, highlight=highlight, colors={
-        k: palettes[card][accent if k == highlight else neutral] for k in labels})
+    name, (base, accent) = resolve(palette,2,role='highlight')
+    return dict(palette=name, highlight=highlight, colors={k:accent if k==highlight else base for k in labels})
 
 
-def _candidate(card, labels, cvd, flow, lines=False):
-    """Score an ordered subset of one categorical card."""
-    from itertools import permutations
-    import numpy as np
-    from proof_colors import simulate
-
-    if card not in palettes or not 2 <= len(labels) <= len(palettes[card]):
-        raise ValueError('Choose 2 to the number of original swatches on the selected card')
-    if len(set(labels)) != len(labels) or any(not s.strip() or s != s.strip() or not s.isprintable() for s in labels):
-        raise ValueError('Supply distinct, complete names with no surrounding whitespace')
-    swatches = palettes[card]
-    # Fine lines need contrast against the page in addition to distinct neighbours.
-    if lines:
-        swatches = [ink for ink in swatches if 1.05 / (luminance(ink) + .05) >= 3]
-        strong = [ink for ink in swatches if 1.05 / (luminance(ink) + .05) >= 4.5]
-        if len(strong) >= len(labels):
-            swatches = strong
-        if len(swatches) < len(labels):
-            raise ValueError('Too few inks with 3:1 contrast on white. Try a darker card or split the panel')
-    samples = [swatches]
-    if not lines:
-        samples.extend([paper_mix(card, ink, pct) for ink in swatches] for pct in (80, 60))
-    rgb = np.array([[list(bytes.fromhex(c[1:])) for c in row] for row in samples], dtype=np.uint8)
-    modes = ['gray'] + (['deuteranomaly', 'protanomaly'] if cvd else [])
-    views = np.stack([rgb] + [simulate(rgb, mode) for mode in modes]).astype(int)
-    # Match the proof report's largest sRGB-channel gap. This is a screening
-    # heuristic, not a perceptual colour difference or an accessibility guarantee.
-    gaps = np.abs(views[:, :, :, None, :] - views[:, :, None, :, :]).max(axis=-1)
-    worst = gaps.min(axis=(0, 1))
-    if flow:
-        # A ribbon can end on a different state's node. Test both directions.
-        cross = np.abs(views[:, 0, :, None, :] - views[:, 2, None, :, :]).max(axis=-1).min(axis=0)
-        worst = np.minimum(worst, np.minimum(cross, cross.T))
-    def score(order):
-        pairs = [worst[i, j] for n,i in enumerate(order) for j in order[:n]]
-        adjacent = [worst[i, j] for i,j in zip(order, order[1:])]
-        return min(pairs), min(adjacent), sum(adjacent), sum(pairs)
-    chosen = max(permutations(range(len(swatches)), len(labels)), key=score)
-    return score(chosen), dict(palette=card, colors=dict(zip(labels, (swatches[i] for i in chosen))))
-
-
-def propose(card, labels, cvd=False, flow=False, *, lines=False):
-    """Use a chosen card or compare discrete cards for an unlocked flow."""
+def propose(card, labels, cvd=False, flow=False, *, lines=False, targets=None):
+    """Map reference anchors to distinct available originals or screen an unassigned draft."""
     if lines and flow:
         raise ValueError('Choose line or ribbon screening separately')
-    if card is None and not flow:
-        raise ValueError('Choose --palette for a category key, or --flow for matched transitions')
-    if flow and not 2 <= len(labels) <= 4:
+    n = len(labels)
+    if not n or len(set(labels))!=n or any(not s.strip() or s!=s.strip() or not s.isprintable() for s in labels):
+        raise ValueError('Supply distinct, complete labels')
+    if flow and not 2<=n<=4:
         raise ValueError('A flow needs two to four states')
-    cards = [card] if card is not None else [
-        name for name, tones in palettes.items() if name != 'Bathymetry' and len(tones) >= len(labels)]
-    options = (_candidate(name, labels, cvd, flow, lines) for name in cards)
-    return max(options, key=lambda item: item[0])[1]
+    if targets is None:
+        key, inks = resolve(card,n,role='lines' if lines else 'flow' if flow else 'category',cvd=cvd)
+    else:
+        import re
+        import numpy as np
+        from scipy.optimize import linear_sum_assignment
+        if card is not None and card not in palettes:
+            raise ValueError('Choose explicit ordered HEX or match reference targets, not both')
+        if len(targets)!=n or any(not re.fullmatch('#[0-9a-fA-F]{6}', h) for h in targets):
+            raise ValueError('Supply one approximate #RRGGBB reference per label')
+        allowed = pool(card) if card is not None else sorted(SOURCES)
+        if len(allowed)<n:
+            raise ValueError('Insufficient source colours')
+        if lines:
+            allowed = [h for h in allowed if 1.05/(luminance(h)+.05)>=3]
+            if len(allowed)<n:
+                raise ValueError('Insufficient contrast on white')
+        def lab(values):
+            rgb = np.array([list(bytes.fromhex(h[1:])) for h in values])/255
+            linear = np.where(rgb<=.04045, rgb/12.92, ((rgb+.055)/1.055)**2.4)
+            xyz = linear @ np.array([[.4124564,.3575761,.1804375],[.2126729,.7151522,.0721750],
+                                     [.0193339,.1191920,.9503041]]).T / [.95047,1.,1.08883]
+            d = 6/29
+            x,y,z = np.where(xyz>d**3,np.cbrt(xyz),xyz/(3*d*d)+4/29).T
+            return np.column_stack((116*y-16,500*(x-y),200*(y-z)))
+        cost = np.linalg.norm(lab(targets)[:,None,:]-lab(allowed)[None,:,:],axis=2)
+        _, indexes = linear_sum_assignment(cost)
+        inks = [allowed[j] for j in indexes]
+        key = ','.join(inks)
+    return dict(palette=key, colors=dict(zip(labels,inks)))
 
 
 if __name__ == '__main__':
     import argparse
-    cli = argparse.ArgumentParser(description='Propose a single-card key for named categories, then inspect the rendered plots.')
-    cli.add_argument('--palette', choices=palettes, help='Required unless comparing cards for a flow')
-    cli.add_argument('--lines', action='store_true', help='Choose small marks with at least 3:1 contrast on white')
-    cli.add_argument('--flow', action='store_true', help='Also compare source ribbons with other destination nodes')
-    cli.add_argument('--labels', nargs='+', required=True, help='All names in display order, including groups omitted in subsets')
-    cli.add_argument('--out', required=True, type=Path)
-    cli.add_argument('--cvd', action='store_true', help='Include optional simulated views (requires colorspacious)')
+    cli = argparse.ArgumentParser(description='Choose explicit original inks, match approximate reference anchors or screen draft colours.')
+    cli.add_argument('--palette', help='Restrict to one card or explicitly assign comma-separated HEX values')
+    cli.add_argument('--targets', nargs='+', help='Approximate reference HEX anchors, one per label')
+    cli.add_argument('--list', action='store_true', help='Show every original ink and its source')
+    cli.add_argument('--lines', action='store_true', help='Require at least 3:1 contrast on white')
+    cli.add_argument('--flow', action='store_true', help='Compare ribbons with other destination nodes')
+    cli.add_argument('--labels', nargs='+')
+    cli.add_argument('--out', type=Path)
+    cli.add_argument('--levels', nargs='+', type=int, choices=(100,80,60,40,25),
+                     help='Screen actual ink percentages on paper, e.g. 100 40 for points with light fills')
+    cli.add_argument('--cvd', action='store_true', help='Screen two simulated views (requires colorspacious)')
     args = cli.parse_args()
+    if args.list:
+        print(json.dumps(palettes,indent=2))
+        raise SystemExit(0)
+    if not args.labels or not args.out:
+        cli.error('Supply --labels and --out or use --list')
+    if args.palette is None and args.targets is None:
+        cli.error('Inspect --list first, then supply selected --palette inks or reference --targets')
     try:
-        key = propose(args.palette, args.labels, args.cvd, args.flow, lines=args.lines)
-        with args.out.open('x', encoding='utf8') as f:
-            json.dump(key, f, ensure_ascii=False, indent=2)
+        key = propose(args.palette,args.labels,args.cvd,args.flow,lines=args.lines,targets=args.targets)
+        inks = list(key['colors'].values())
+        if len(inks)>1 and (args.cvd or args.flow or args.levels):
+            gaps = _gaps(inks,lines=args.lines,flow=args.flow,cvd=args.cvd,levels=args.levels)
+            for i,a in enumerate(args.labels):
+                for j,b in enumerate(args.labels[:i]):
+                    if gaps[i,j] <= 16:
+                        print('Check adjacent colours and redundant encodings:',a,b)
+        with args.out.open('x',encoding='utf8') as f:
+            json.dump(key,f,ensure_ascii=False,indent=2)
             f.write('\n')
-    except (ValueError, OSError, ImportError) as exc:
-        cli.error(str(exc))
+    except (ValueError, OSError, ImportError) as error:
+        cli.error(str(error))

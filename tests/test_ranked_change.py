@@ -1,6 +1,7 @@
 import contextlib
 import csv
 from fractions import Fraction
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -61,6 +62,19 @@ class RankedChangeTests(unittest.TestCase):
             art = Path('figures/Ranking.svg').read_text('utf8')
             self.assertIn('item0_item0_unchanged-1',art)
             self.assertNotIn('item0_item0_change-1',art)
+
+    def test_change_roles_shared_with_ledger(self):
+        source = self.fixture('15,4,1\n04,4,4\n02,2,3')
+        with contextlib.chdir(self.source.parent):
+            key = Path('key.json')
+            key.write_text(json.dumps({'colors': {'balance': '#9D9EA3', 'after': '#3E4F94',
+                                                   'decrease': '#E29135', 'increase': '#257D8B'}}), 'utf8')
+            self.assertTrue(draw(source, 'ByRole', 'Error (mV)', color_map=key)['ok'])
+            rules = json.loads(Path('lab-notebook/rules/ByRole.json').read_bytes())
+            self.assertEqual(rules['appearance']['item0_item0_change-0']['fill'], '#257D8B')
+            self.assertEqual(rules['appearance']['item0_item0_change-2']['fill'], '#E29135')
+            self.assertEqual(rules['bindings']['item1_item0_end-0']['fill'], '#3E4F94')
+            self.assertEqual(rules['bindings']['item1_item0_start-0']['fill'], '#FFFFFF')
 
 
 if __name__ == '__main__':

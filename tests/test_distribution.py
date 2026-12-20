@@ -8,7 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import distribution as D
-from palettes import luminance
+from palettes import luminance, pool
 
 
 class DistributionTests(unittest.TestCase):
@@ -36,14 +36,25 @@ class DistributionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 D.layout(self.groups, 'nm', 'hist', **opts)
 
+    def test_ordered_cross_card_and_common_ink(self):
+        groups = dict(list(self.groups.items())[:3])
+        inks = ['#FAF9CB','#BFDFD2','#4A5F7E']
+        info = D.layout(groups, 'nm', 'hist', ordered=True, palette=','.join(inks))[3]
+        self.assertEqual([r['color'] for r in info['groups']], inks)
+        with self.assertRaisesRegex(ValueError, 'light to dark'):
+            D.layout(groups, 'nm', 'hist', ordered=True, palette=','.join(reversed(inks)))
+        info = D.layout(groups, 'nm', 'hist', palette=inks[-1])[3]
+        self.assertEqual({r['color'] for r in info['groups']}, {inks[-1]})
+
     def test_highlight_preserves_observations(self):
         before = D.layout(self.film, 'nm', 'rain', 2, edition='main')
-        after = D.layout(self.film, 'nm', 'rain', 2, edition='main', highlight='Film D')
+        after = D.layout(self.film, 'nm', 'rain', 2, edition='main', highlight='Film D',
+                         palette='#DDDDDD,#3E608D')
         old, new = before[2]['bindings'], after[2]['bindings']
         self.assertEqual(old.keys(), new.keys())
         for key, expected in old.items():
             if '-raw' in key:
-                ink = '#3E608D' if '_g3-' in key else '#909291'
+                ink = '#3E608D' if '_g3-' in key else '#DDDDDD'
                 expected = dict(expected, fill=ink)
             self.assertEqual(expected, new[key], key)
         self.assertEqual([r['color'] for r in after[3]['groups']].count('#3E608D'), 1)
@@ -117,6 +128,12 @@ class DistributionTests(unittest.TestCase):
         self.assertAlmostEqual(min(heights), max(heights))
         self.assertGreater(min(heights), 0)
 
+    def test_histogram_splits_reverse_on_dark_bins(self):
+        for color, edge in [('#4E1945','#FFFFFF'), ('#FFE9BE','#000000')]:
+            _, _, rules, _ = D.layout(self.film, 'nm', 'hist', bins=20,
+                                       palette=color, strict_colors=True, edition='main')
+            self.assertEqual({v['stroke'] for k,v in rules['appearance'].items() if '-split' in k}, {edge})
+
     def test_editions_preserve_data_and_strict_inks(self):
         for view, data, opts in [('ridge', self.groups, dict(bw=.28, limits=[-1.5, 1.5])),
                                  ('rain', self.film, dict(bw=2)), ('hist', self.film, dict(bins=20))]:
@@ -133,7 +150,7 @@ class DistributionTests(unittest.TestCase):
                 self.assertEqual(main['bindings'], strict['bindings'])
                 self.assertTrue(main.get('tints'))
                 self.assertFalse(strict.get('tints'))
-                allowed = set(D.palettes[strict['palette']]) | {'#000000', '#FFFFFF', 'none'}
+                allowed = set(pool(strict['palette'])) | {'#000000', '#FFFFFF', 'none'}
                 for mark in strict['appearance'].values():
                     for prop in ('fill', 'stroke'):
                         self.assertIn(mark.get(prop, 'none'), allowed)
@@ -156,7 +173,7 @@ class DistributionTests(unittest.TestCase):
         _, _, before, _ = D.layout(self.groups, 'nm', 'ridge', .28, [-1, 1])
         _, _, after, info = D.layout(self.groups, 'nm', 'ridge', .28, [-1, 1], palette='Canopy')
         self.assertEqual(before['bindings'], after['bindings'])
-        self.assertEqual({g['color'] for g in info['groups']}, set(D.palettes['Canopy']))
+        self.assertEqual({g['color'] for g in info['groups']}, set(pool('Canopy')))
         with self.assertRaises(ValueError):
             D.layout(self.groups, 'nm', 'hist', palette='Pollen')
 

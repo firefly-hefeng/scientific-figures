@@ -16,12 +16,12 @@ import sysconfig
 from lxml import etree as ET
 import pymupdf as pdf
 import layout_guard
-from palettes import named_colors, palettes
+from palettes import named_colors, pool, resolve, signed_scale, signed_selection
 import style_guard
 
 
 HERE = Path(__file__).resolve().parent
-DEFAULTS = dict(heatmap='Garnet', upset='Canopy', ridge='Porcelain', swarm='Canopy', alluvial='Garnet')
+KINDS = ('heatmap', 'upset', 'ridge', 'swarm', 'alluvial')
 SV = '{http://www.w3.org/2000/svg}'
 INK = '{http://www.inkscape.org/namespaces/inkscape}'
 ET.register_namespace('inkscape', INK[1:-1])
@@ -119,6 +119,43 @@ def figure_id(name):
     return name
 
 
+def plot_colors(kind, rows, palette=None, color_map=None, strict=False):
+    """Freeze the actual colours in Python before passing the chart to R."""
+    if kind == 'heatmap':
+        palette, key = signed_selection(palette, color_map)
+        palette, scale, tints = signed_scale(palette, strict=strict)
+        return dict(palette=palette, card=pool(palette), scale=scale, tints=tints,
+                    colors=key and key['colors'], key_sha256=key and key['sha256'])
+
+    # Mirror first-seen order in R. In alluvial data this is row-major, across stages.
+    if kind == 'upset':
+        labels = ['single', 'shared']
+    elif kind == 'alluvial':
+        labels = list(dict.fromkeys(v for row in rows[1:] for v in row[1:]))
+        if not 2 <= len(labels) <= 4:
+            raise ValueError('Use 2-4 states')
+    else:
+        if rows[0] != ['id', 'group', 'value']:
+            raise ValueError('Use id,group,value')
+        labels = list(dict.fromkeys(row[1] for row in rows[1:]))
+        if len(labels) > 6:
+            raise ValueError('Use 1-6 groups')
+    if color_map:
+        key = named_colors(color_map, labels, palette)
+        palette, colors = key['palette'], key['colors']
+        digest = key['sha256']
+    elif kind in ('ridge', 'swarm') and palette is not None and len(pool(palette)) == 1:
+        # Group positions and direct labels carry the comparison in a one-ink plot.
+        palette, _ = resolve(palette, 1)
+        colors = digest = None
+    else:
+        role = 'flow' if kind == 'alluvial' else 'category'
+        palette, inks = resolve(palette, len(labels), role=role, labels=labels)
+        colors = dict(zip(labels, inks, strict=True))
+        digest = None
+    return dict(palette=palette, card=pool(palette), colors=colors, key_sha256=digest)
+
+
 def render(args, exe):
     kind, source, out, name = args.kind, args.csv, args.out, args.name or args.kind
     if not source or not args.unit or not out or not kind:
@@ -134,8 +171,6 @@ def render(args, exe):
         raise ValueError('Use 89–180 mm')
     if args.font and (not args.font.isprintable() or args.font != args.font.strip()):
         raise ValueError('Use an installed font family name')
-    if args.color_map and kind not in ('ridge', 'swarm', 'alluvial'):
-        raise ValueError('This reader has no categorical colour map')
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise ValueError('Use a new or empty output directory')
     raw = source.read_bytes()
@@ -145,18 +180,16 @@ def render(args, exe):
             or any(len(row) != len(rows[0]) for row in rows)
             or any(not s.isprintable() or s.strip() != s for row in rows for s in row)):
         raise ValueError('Use a rectangular UTF-8 CSV, unique headers and trimmed fields')
-    key = named_colors(args.color_map, [], args.palette) if args.color_map else {}
-    palette = key.get('palette') or args.palette or DEFAULTS[kind]
+    selection = plot_colors(kind, rows, args.palette, args.color_map, args.strict_colors)
     module = 'r_distribution.R' if kind in ('ridge','swarm') else 'r_'+kind+'.R'
     cfg = dict(kind=kind, module=module, unit=args.unit, font=args.font, width=args.width,
-               palette=palette, card=palettes[palette], strict=args.strict_colors,
-               bw=args.bw, step=args.step, colors=key.get('colors'), key_sha256=key.get('sha256'),
+               **selection, strict=args.strict_colors, bw=args.bw, step=args.step,
                columns=rows[0], rows=len(rows)-1, source_sha256=sha256(raw).hexdigest())
     code, data = out/'code', out/'data'
     for directory in ('figures', 'lab-notebook', 'code', 'data', 'layers'):
         (out/directory).mkdir(parents=True)
     (data/'input.csv').write_bytes(text.encode('utf8'))
-    if key:
+    if args.color_map:
         shutil.copyfile(args.color_map, data/'colors.json')
     for file in ('r_plots.R', 'r_style.R', module, 'r_plots.py', 'palettes.py', 'style_guard.py', 'layout_guard.py'):
         shutil.copyfile(HERE/file, code/file)
@@ -171,9 +204,9 @@ def finish(out, name, strict_colors):
         raise ValueError('Refusing to overwrite a previous export')
     plan = json.loads((book/'plan.json').read_text('utf8'))
     palette = plan['palette']
-    if (palette not in palettes or plan['card'] != palettes[palette]
+    if (plan['card'] != pool(palette)
             or not isinstance(plan['labels'], list) or not plan['labels']):
-        raise ValueError('Expected a figure_export() plan with a known palette and declared labels')
+        raise ValueError('Expected a figure_export() plan with verified colours and declared labels')
     labels = [style_guard.serial(s) for s in plan['labels']]
     numbers = [s for s in labels if style_guard.NUMBER.fullmatch(s)]
     rules = dict(palette=palette, labels=Counter(labels)-Counter(numbers), numeric_values=numbers,
@@ -199,7 +232,7 @@ def finish(out, name, strict_colors):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('kind', nargs='?', choices=DEFAULTS)
+    parser.add_argument('kind', nargs='?', choices=KINDS)
     parser.add_argument('csv', nargs='?', type=Path)
     parser.add_argument('--probe', action='store_true')
     parser.add_argument('--custom', type=Path, help='Finish a fresh figure_export() directory using its declared style')
@@ -208,7 +241,7 @@ def main():
     parser.add_argument('--unit')
     parser.add_argument('--font')
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--palette', choices=palettes)
+    parser.add_argument('--palette', help='Card name or ordered comma-separated built-in HEX colours')
     parser.add_argument('--color-map', type=Path)
     parser.add_argument('--strict-colors', action='store_true')
     parser.add_argument('--width', type=float)

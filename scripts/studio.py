@@ -37,13 +37,14 @@ def _family(font=None):
 
 def project_style(palette=None, *, color_map=None, font=None):
     """One portable set of physical defaults for arbitrary Python and R plots."""
-    from palettes import named_colors, palettes
+    from palettes import named_colors, pool, resolve
     key = named_colors(color_map, [], palette) if color_map else {}
-    name = key.get('palette', palette or 'Garnet')
-    if not isinstance(name, str) or name not in palettes:
-        raise ValueError(f'Unknown palette {name!r}')
+    name = key.get('palette', palette)
+    if name is None:
+        name, _ = resolve(None, 6)
+    card = pool(name)
     return dict(font=_family(font), sizes=dict(readout=READOUT, label=LABEL, heading=HEADING, panel=PANEL),
-                palette=name, card=palettes[name][:], colors=key.get('colors'),
+                palette=name, card=card, colors=key.get('colors'),
                 color_key_sha256=key.get('sha256'), axis_pt=AXIS_PT, point_pt=POINT_PT, cap_pt=CAP_PT)
 
 
@@ -79,7 +80,7 @@ def publication(source=None, *, palette=None, color_map=None, font=None):
         defaults()
         mpl.rcParams.update({'font.family':[spec['font']], 'axes.linewidth':spec['axis_pt'],
                              'lines.markersize':spec['point_pt'], 'errorbar.capsize':spec['cap_pt']/2,
-                             'axes.prop_cycle':mpl.cycler(color=spec['card'])})
+                             'axes.prop_cycle':mpl.cycler(color=list(spec['colors'].values()) if spec.get('colors') else spec['card'])})
         yield spec
 
 

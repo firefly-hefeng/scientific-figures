@@ -14,11 +14,10 @@ distribution_rows <- function(data, card, opts) {
   groups <- unique(data$group)
   data$i <- match(data$group, groups)
   n <- tabulate(data$i)
-  if (length(groups) > min(6L, length(card)) || max(n) > 250L)
-    stop("Use 1-6 groups, one ink per group, and at most 250 observations per group")
-  fills <- if (is.null(opts$colors)) card[seq_along(groups)] else figure_colours(opts, groups)
-  if (anyNA(fills) || anyDuplicated(fills) || !all(fills %in% card))
-    stop("Supply a distinct ink from one palette for each group")
+  if (length(groups) > 6L || max(n) > 250L)
+    stop("Use 1-6 groups and at most 250 observations per group")
+  fills <- if (length(card) == 1 && is.null(opts$colors)) rep(card, length(groups)) else
+    figure_colours(opts, groups)
   key <- data.frame(i = seq_along(n), group = groups, n = n, fill = unname(fills))
   list(rows = data, key = key)
 }
@@ -116,11 +115,7 @@ make_swarm <- function(data, unit, card, opts) {
     grDevices::pdf(NULL)
     on.exit(grDevices::dev.off())
   }
-  for (pitch in c(1.9, 1.7, 1.5, 1.35, 1.2, 1.1)) {
-    p <- ggplot2::ggplot(d) +
-      ggbeeswarm::geom_beeswarm(ggplot2::aes(i + .11, value, fill = fill),
-        shape = 21, stroke = .3, size = (pitch - .46) / .75, cex = 100 * pitch / w,
-        orientation = "x", side = -1, preserve.data.axis = TRUE, priority = "ascending") +
+  canvas <- ggplot2::ggplot(d) +
       ggplot2::scale_fill_identity() +
       ggplot2::scale_x_continuous(NULL, limits = c(.5, k + .5), breaks = key$i, labels = xlabels) +
       ggplot2::scale_y_continuous(unit, limits = yrange, breaks = y$at, labels = y$labels) +
@@ -128,24 +123,38 @@ make_swarm <- function(data, unit, card, opts) {
       distribution_theme(opts$font) +
       ggplot2::theme(axis.text.x = ggplot2::element_text(lineheight = 1.16),
                      axis.ticks.x = ggplot2::element_blank())
+  for (pitch in c(1.9, 1.7, 1.5, 1.35, 1.2, 1.1)) {
+    size <- (pitch - .46) / .75
+    p <- canvas + ggbeeswarm::geom_beeswarm(ggplot2::aes(i + .11, value, fill = fill),
+      shape = 21, stroke = .3, size = size, cex = 100 * pitch / w,
+      orientation = "x", side = -1, preserve.data.axis = TRUE, priority = "ascending")
     swarm <- ggplot2::ggplot_build(p)$data[[1]]
     delta <- swarm$x - d$i
     pad <- pitch * k / (2 * w)
-    if (all(is.finite(delta)) && min(swarm$x) > .5 + pad &&
-        min(delta) > -.58 + pad && max(delta) < .19 - pad) break
+    # Centre each cloud and its box together, including the left point radius.
+    left <- as.numeric(tapply(delta, d$i, min)) - pad
+    if (all(is.finite(delta)) && all(.36 - left < .96) && max(delta) < .19 - pad) break
     p <- NULL
   }
   if (is.null(p)) stop("Points too dense for this width. Enlarge or use a histogram")
   stopifnot(identical(swarm$y, d$value), all(swarm$fill == d$fill))
+  shift <- -(left + .36) / 2
+  d$x <- swarm$x + shift[d$i]
+  key$box_left <- key$i + .21 + shift
+  key$box_right <- key$i + .36 + shift
   key$box <- if (isTRUE(opts$strict)) key$fill else
     vapply(key$fill, function(ink) opts$tint(ink, 40), character(1))
-  p <- p +
+  key$median_ink <- figure_foreground(key$box)
+  p <- canvas +
+    ggplot2::geom_point(data = d, ggplot2::aes(x, value, fill = fill),
+                        shape = 21, stroke = .3, size = size) +
     ggplot2::geom_rect(data = key, colour = "black", linewidth = .25,
-      ggplot2::aes(xmin = i + .21, xmax = i + .36, ymin = q1, ymax = q3, fill = box)) +
+      ggplot2::aes(xmin = box_left, xmax = box_right, ymin = q1, ymax = q3, fill = box)) +
     ggplot2::geom_segment(data = key, linewidth = .5,
-      ggplot2::aes(x = i + .21, xend = i + .36, y = median, yend = median))
+      ggplot2::aes(x = box_left, xend = box_right, y = median, yend = median, colour = median_ink)) +
+    ggplot2::scale_colour_identity()
   list(width = width, height = height, draw = function() print(p),
        labels = c(key$group, counts, y$labels, unit),
        evidence = list(groups = key, limits = limits, quantile_type = 7, pitch_mm = pitch,
-                       points = data.frame(id = d$id, x = swarm$x, value = d$value, fill = d$fill)))
+                       points = data.frame(id = d$id, x = d$x, value = d$value, fill = d$fill)))
 }

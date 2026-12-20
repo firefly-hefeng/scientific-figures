@@ -16,12 +16,10 @@ import re
 
 import studio as S
 import layout_guard
-from palettes import foreground, luminance, named_colors, palettes, tint
+from palettes import foreground, luminance, named_colors, resolve, tint
 from waterfall import Artwork, font_width, plain
 
 WIDTH = 180
-SWATCHES = {'Estuary': (0, 2, 5, 3, 4), 'Lilac': (0, 2, 3, 4, 1),
-            'Porcelain': (5, 3, 0, 1, 4, 2), 'Canopy': (2, 0, 3, 4, 1)}
 MISSING = {'na', 'n/a', 'nan', 'null', 'none', '.', '?', '-'}
 
 
@@ -127,13 +125,6 @@ def block(art, layer, key, x, width, top, bottom, ink):
 
 
 def count_summary(art, data, inks, left, step, bw, base, scale):
-    # The five original Lilac tones have very similar grayscale luminance.
-    # Separate their lightness in the stack and its key, keeping small readouts at full ink.
-    fills = list(inks)
-    if art.rules['palette'] == 'Lilac' and 'color_key' not in art.rules:
-        for i, part in ((0, 60), (2, 40)):
-            if i < len(fills):
-                fills[i] = tint(art.rules, inks[i], part)
     # Match the vertical order of the stack. Use one common 0–100% scale in every cell.
     pitch, row0 = 5.65, base + 12.9
     readout = max(font_width(percent(n, total), S.READOUT, False)
@@ -146,7 +137,7 @@ def count_summary(art, data, inks, left, step, bw, base, scale):
               stroke=tint(art.rules, '#000000', 40))
     for i, state in enumerate(data.states):
         y = row0 + (len(data.states)-1-i)*pitch
-        block(art, 'Key', f'key-{i}', 1, 4.3, y-1.25, y+1.25, fills[i])
+        block(art, 'Key', f'key-{i}', 1, 4.3, y-1.25, y+1.25, inks[i])
         art.text(f'state-{i}', 7, y+.9, state, left-8, ha='left')
     for j, (group, total) in enumerate(zip(data.groups, data.totals)):
         x = left + step*(j+.5)
@@ -157,7 +148,7 @@ def count_summary(art, data, inks, left, step, bw, base, scale):
         for i, n in enumerate(data.counts[j]):
             key = f'g{j}-s{i}'
             if n:
-                block(art, 'Counts', key, x-bw/2, bw, y-n*scale, y, fills[i])
+                block(art, 'Counts', key, x-bw/2, bw, y-n*scale, y, inks[i])
                 if min(n, previous)*scale > 1:
                     art.shape('Separators', key+'-line', [(x-bw/2, y), (x+bw/2, y)],
                               lw=.55, stroke='#FFFFFF')
@@ -169,7 +160,7 @@ def count_summary(art, data, inks, left, step, bw, base, scale):
                      ha='right', size=S.READOUT)
             if track and not art.rules.get('strict_colors'):
                 # A single pale track must recede even behind the lightest mapped state.
-                track_ink = max(inks, key=luminance) if 'color_key' in art.rules else inks[i]
+                track_ink = max(inks, key=luminance)
                 block(art, 'Share scale', key+'-track', x+.65, track,
                       row-.52, row+.52, tint(art.rules, track_ink, 25))
             if n and track:
@@ -515,9 +506,12 @@ def render(source, name, mode, unit='Units', palette=None, edition='main', stric
         raise ValueError('Choose a plain output stem')
     data = read_data(source)
     mapping = named_colors(color_map, data.states, palette) if color_map is not None else None
-    palette = mapping['palette'] if mapping else palette or ('Porcelain' if len(data.states) == 6 else 'Estuary')
-    if not mapping and (palette not in SWATCHES or len(data.states) > len(SWATCHES[palette])):
-        raise ValueError('Use Porcelain for six states')
+    if mapping:
+        palette = mapping['palette']
+        inks = [mapping['colors'][state] for state in data.states]
+    else:
+        role = 'flow' if mode == 'flow' else 'category'
+        palette, inks = resolve(palette, len(data.states), role=role, labels=data.states)
     if edition not in (None, 'main', 'detail'):
         raise ValueError('Choose main or detail')
     S.defaults()
@@ -526,9 +520,6 @@ def render(source, name, mode, unit='Units', palette=None, edition='main', stric
         art.rules['strict_colors'] = True
     if mapping:
         art.rules['color_key'] = mapping
-        inks = [mapping['colors'][name] for name in data.states]
-    else:
-        inks = [palettes[palette][i] for i in SWATCHES[palette][:len(data.states)]]
     # Explicit edition=None in Python reproduces the original conditional row strips.
     options = dict(main=edition == 'main')
     if mode == 'flow':
@@ -561,8 +552,8 @@ if __name__ == '__main__':
     cli.add_argument('--name', required=True)
     cli.add_argument('--mode', choices=MODES, required=True)
     cli.add_argument('--unit', default='Units')
-    cli.add_argument('--palette', choices=palettes)
-    cli.add_argument('--color-map', type=Path, help='Project JSON mapping state names to card swatches')
+    cli.add_argument('--palette', help='Card name or comma-separated original HEX values in state order')
+    cli.add_argument('--color-map', type=Path, help='Project JSON mapping exact state names to original inks')
     cli.add_argument('--edition', choices=('main', 'detail'), default=argparse.SUPPRESS,
                      help='Use main (default) for comparisons or detail for annotations')
     cli.add_argument('--strict-colors', action='store_true', help='Use only the original palette and black/white')

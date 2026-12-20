@@ -6,8 +6,8 @@
 
 ```sh
 python -B /path/to/skill/scripts/distribution.py /path/to/skill/references/inputs/deviation.csv --name D04 --view ridge --unit "Thickness deviation (nm)" --bw 0.28 --limits -1.5 1.5 --edition main
-python -B /path/to/skill/scripts/distribution.py /path/to/skill/references/inputs/film.csv --name D05 --view rain --unit "Film thickness (nm)" --bw 2 --palette Canopy --edition main
-python -B /path/to/skill/scripts/distribution.py /path/to/skill/references/inputs/film.csv --name D06 --view hist --unit "Film thickness (nm)" --bins 20 --palette Canopy --edition main
+python -B /path/to/skill/scripts/distribution.py /path/to/skill/references/inputs/film.csv --name D05 --view rain --unit "Film thickness (nm)" --bw 2 --edition main
+python -B /path/to/skill/scripts/distribution.py /path/to/skill/references/inputs/film.csv --name D06 --view hist --unit "Film thickness (nm)" --bins 20 --edition main
 ```
 
 ## 从图回到原始记录
@@ -44,6 +44,8 @@ film = [
 
 CSV 必须按 `id,group,value` 排列。一行一个独立单位，ID 全局唯一，1–6 组，每组 1–250 个有限值，测量总体要有变化。缺失另表说明，不自动删行。重复测量需保留配对设计。分组标签需在 22 mm 内，单位与测量名合计在 76 mm 内。两种平滑图每组至少 8 个值及 3 个不同读数，此限制仅用于模板。带宽用横轴单位明确给定，共用高斯核、481 个横坐标和统一密度倍率。核尾部至少展示三倍带宽，坐标范围由所有组及指定界限确定。存在自然边界、离散取值或极少样本时，优先画实际观测或有明确边界的分箱。
 
-输出为宽 180 mm 的 `figures/` 可编辑 SVG、PDF 与 300 dpi PNG，`layers/` 分层底图与文字，以及 `lab-notebook/` 检查文件。`*-review.json` 记录输入及脚本摘要、版本选项、轴限、分组分位数、分箱或尾部计数与版面检查。默认用 Porcelain，加 `--palette Canopy` 可切换整套色卡。默认抽色时，组数不能超过原始色数，跨图保持组集合和顺序。若要换序、筛选或与柱图共享颜色，传入同一份[名称配色表](style-check.md#按名称复用项目配色) `--color-map names.json`。
+输出为宽 180 mm 的 `figures/` 可编辑 SVG、PDF 与 300 dpi PNG，`layers/` 分层底图与文字，以及 `lab-notebook/` 检查文件。`*-review.json` 记录输入及脚本摘要、版本选项、轴限、分组分位数、分箱或尾部计数与版面检查。以上命令用于检查布局。正式出图前，结合参考图和组间关系从全部内置色板中选择原色。用 `--palette` 传带引号的逗号分隔 HEX，按组首次出现顺序逐组匹配，允许跨卡。组名已充分区分对象时，可只传一个原色。需要限制来源时也可传单张卡名。换序、筛选或与柱图共享颜色时，传入同一份[名称配色表](style-check.md#按名称复用项目配色) `--color-map names.json`。
 
-有明确对照目标时，给雨云或直方示例去掉原来的色卡选项，再加 `--highlight "Film D"`，只有 D 组使用强调色和粗体组名。默认 Garnet，可另选 Pollen 或 Lilac。若组依次对应时间等有序水平，先按真实顺序排好输入，再加 `--ordered`，由首次出现顺序从浅到深使用 Bathymetry 原卡，至少两组。它不自动按组名排序或推断时间。三种选项互斥。主图的辅助线与半密度可用黑色或同组原色和白色调出的不透明浅色，配方在 `lab-notebook/rules/`。加 `--strict-colors` 可限定为原色卡、黑与白。复核[色彩与版面](finishing.md)。
+有明确对照目标时，可加 `--highlight "Film D"`，配合 `--palette` 依次指定背景、重点两色。只有 D 组用强调色和粗体组名。若组依次对应时间等有序水平，先按真实顺序排好输入，再加 `--ordered`，为至少两组按首次出现顺序指定由浅到深的原色，或传入符合该顺序的名称表。脚本不会按组名排序或推断时间。强调模式不可与名称表或有序模式同时使用。
+
+主图辅助线与半密度可用黑色或同组原色和白色调出的不透明浅色，配方在 `lab-notebook/rules/`。加 `--strict-colors` 可限定为所选原色、黑与白。检查深色峰上的界限线、浅色直方柱间的分界和雨云图的中位数，复核[色彩与版面](finishing.md)。

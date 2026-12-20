@@ -18,12 +18,11 @@ from scipy.spatial.distance import pdist
 
 import layout_guard
 from paired_plate import Marks, BLACK, WHITE
-from palettes import foreground, palettes, tint
+from palettes import foreground, signed_scale, signed_selection, tint
 import studio as S
 from waterfall import plain, font_width
 
 
-INK = tuple(reversed(palettes['Porcelain']))
 WIDTH = 180
 PITCH = 5.8
 
@@ -35,7 +34,7 @@ class Canvas(Marks):
         super().__init__(i, spec)
         self.rect = rect
         self.letter = letter
-        self.inks = spec.get('inks', INK)
+        self.inks = spec['inks']
 
     def xy(self, point):
         x, y, w, h = self.rect
@@ -126,26 +125,12 @@ def read_matrix(path, unit='Value', step=None):
     return Matrix(header[0], labels, sites, values, digits, step)
 
 
-def signed_inks(rules, view):
-    """Order the displayed inks from negative to positive for this rendering."""
-    if rules['palette'] == 'Porcelain':
-        return (INK[0], INK[-1]) if view == 'bars' else INK
-    if rules['palette'] != 'Garnet':
-        raise ValueError('Use Porcelain or Garnet for signed profiles')
-    blue, red = palettes['Garnet'][4], palettes['Garnet'][0]
-    if view == 'bars':
-        return (blue, red)
-    if rules['strict_colors']:
-        raise ValueError('Garnet needs tints for six bins. Use --palette Porcelain with '
-                         '--strict-colors, choose --view bars or omit --strict-colors.')
-    return (blue, tint(rules, blue, 60), tint(rules, blue, 25),
-            tint(rules, red, 25), tint(rules, red, 60), red)
-
-
-def level(value, step, inks=INK):
+def level(value, step, inks=None):
     """Zero is unfilled. Thresholds belong to the smaller magnitude bin."""
     if not value:
         return WHITE
+    if inks is None:
+        _, inks, _ = signed_scale(None)
     band = int(abs(value) > step) + int(abs(value) > 2*step)
     return inks[3+band if value > 0 else 2-band]
 
@@ -512,7 +497,7 @@ def atlas(matrix, spec, unit, rules):
 
 
 def render(source, name, view='heat', unit='Value', step=None, edition='main', strict_colors=False,
-           focus=None, palette='Porcelain'):
+           focus=None, palette=None, color_map=None):
     if edition not in (None, 'main', 'detail'):
         raise ValueError('Choose main or detail')
     if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,39}', name) or PureWindowsPath(name).is_reserved():
@@ -526,10 +511,13 @@ def render(source, name, view='heat', unit='Value', step=None, edition='main', s
     if view in ('cluster', 'atlas') and (not spec['row_merges'][-1][2] or not spec['col_merges'][-1][2]):
         raise ValueError('All profiles on one axis coincide. Use heat or bars instead.')
     letters = {'cluster': 'ab', 'atlas': 'abc'}.get(view, '')
-    rules = dict(palette=palette, labels=Counter(letters), edition=edition or 'detail',
+    palette, mapping = signed_selection(palette, color_map)
+    palette, inks, tints = signed_scale(palette, strict=strict_colors, bars=view == 'bars')
+    rules = dict(palette=palette, inks=inks, tints=tints, labels=Counter(letters), edition=edition or 'detail',
                  legacy_cluster=edition is None and view == 'cluster', strict_colors=strict_colors,
                  numbers=0, numeric_values=[], bindings={}, appearance={}, images=[])
-    rules['inks'] = signed_inks(rules, view)
+    if mapping:
+        rules['color_key'] = mapping
     h, panels = {'heat':heat, 'bars':bars, 'cluster':clustered, 'atlas':atlas}[view](matrix, spec, unit, rules)
     book = Path('lab-notebook')
     book.mkdir(exist_ok=True)
@@ -537,6 +525,8 @@ def render(source, name, view='heat', unit='Value', step=None, edition='main', s
                   edition=rules['edition'], legacy_cluster=rules['legacy_cluster'],
                   palette=palette, inks=rules['inks'], strict_colors=strict_colors, tints=rules.get('tints', {}),
                   labels=matrix.labels, sites=matrix.sites, unit=unit, values=matrix.values)
+    if mapping:
+        record['color_key'] = mapping
     (book/f'{name}-matrix.json').write_text(json.dumps(record, indent=2, default=str), 'utf8')
     report = S.assemble_checked(name, WIDTH, h, panels, rules=rules)
     root = Path('figures')/name
@@ -557,8 +547,8 @@ if __name__ == '__main__':
     cli.add_argument('--edition', choices=['main', 'detail'], default=argparse.SUPPRESS,
                      help='Use main (default) for structure or detail for values')
     cli.add_argument('--strict-colors', action='store_true')
-    cli.add_argument('--palette', choices=['Porcelain', 'Garnet'], default='Porcelain',
-                     help='Garnet uses blue for negatives and red for positives. Its six bins need tints.')
+    cli.add_argument('--palette', help='Card name, two endpoints or six original HEX inks from negative to positive')
+    cli.add_argument('--color-map', type=Path, help='Project JSON with negative/positive or -3,-2,-1,1,2,3 keys')
     cli.add_argument('--focus', help='Trace one named atlas row into the site swarms')
     args = vars(cli.parse_args())
     source = args.pop('csv')

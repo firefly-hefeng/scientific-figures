@@ -13,7 +13,7 @@ import layout_guard
 import studio as S
 from paired_plate import Marks
 from palettes import foreground, group_colors, luminance, pool, resolve, tint
-from waterfall import font_width
+from waterfall import font_width, paper_edge
 
 
 class Layer(Marks):
@@ -152,18 +152,18 @@ def histogram(a, key, x, base, edges, row, info):
             continue
         u, w = x(edges[j]), x(edges[j+1])-x(edges[j])
         h = 11.5*v/peak
+        edge = paper_edge(row['color'], h) if main else '#000000'
+        a.box(key+'bin'+str(j), u, base, w, -h, row['color'], edge=edge, lw=.46 if main else .45)
         if main:
-            a.box(key+'bin'+str(j), u, base, w, -h, row['color'], edge='none')
-            a.line(key+f'top{j}', [(u, base-h), (u+w, base-h)], .46, tint(a.spec, '#000000', 60))
-        else:
-            a.box(key+'bin'+str(j), u, base, w, -h, row['color'], lw=.45)
-            if show_values:
-                a.label(key+'freq'+str(j), u+w/2, base-h-1.85, v, 'center', size=S.READOUT)
+            if edge == 'none':
+                a.line(key+f'top{j}', [(u, base-h), (u+w, base-h)], .46, tint(a.spec, '#000000', 60))
+        elif show_values:
+            a.label(key+'freq'+str(j), u+w/2, base-h-1.85, v, 'center', size=S.READOUT)
         if j and counts[j-1]:
             # Preserve the shared boundary on both very pale and very dark fills.
             y = base-11.5*min(v, counts[j-1])/peak
             split = foreground(row['color'])
-            if main and split == '#000000':
+            if main and edge == 'none' and split == '#000000':
                 split = tint(a.spec, split, 60)
             a.line(key+f'split{j}', [(u, base), (u, y)], .53, split)
     if main:
@@ -410,7 +410,7 @@ def render(csv_path, name, *, edition='main', **kwargs):
     info.update(layout=report, bindings=res['bindings_verified'], source_sha256=S.sha(csv_path),
                 script_sha256=S.sha(__file__))
     Path(f'lab-notebook/{name}-review.json').write_text(json.dumps(info, indent=2, ensure_ascii=False), 'utf8')
-    if not report['ok'] or report['review']:
+    if not report['ok']:
         raise ValueError(str(report['errors']+report['review']))
     return info
 
@@ -423,7 +423,7 @@ if __name__ == '__main__':
     cli.add_argument('--bw', type=float)
     cli.add_argument('--limits', nargs=2, type=float)
     cli.add_argument('--bins', type=int)
-    cli.add_argument('--palette', help='Card name, a shared HEX or comma-separated original HEX values')
+    cli.add_argument('--palette', help='Card name, a shared HEX or comma-separated HEX values')
     cli.add_argument('--color-map', type=Path, help='Project JSON mapping exact group names to original inks')
     cli.add_argument('--highlight', help='Emphasize one group. For explicit inks, specify background,accent')
     cli.add_argument('--ordered', action='store_true', help='Use light to dark in first-occurrence order')

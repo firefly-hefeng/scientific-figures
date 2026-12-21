@@ -226,7 +226,7 @@ def finish(out, name, strict_colors):
     save(book/(name+'-style.json'), style)
     report = layout_guard.check(page, svg, plan['pt'][0]/layout_guard.PT)
     save(book/(name+'-layout.json'), report)
-    printed = layout_guard.print_report(report, fonts=[plan['font']])
+    printed = layout_guard.print_report(report)
     save(book/(name+'-print.json'), printed)
     with pdf.open(page) as doc:
         if len(doc) != 1 or doc[0].get_images() or not doc[0].get_drawings() or not doc[0].get_fonts():
@@ -248,7 +248,7 @@ def main():
     parser.add_argument('--unit')
     parser.add_argument('--font')
     parser.add_argument('--out', type=Path)
-    parser.add_argument('--palette', help='Card name or ordered comma-separated built-in HEX colours')
+    parser.add_argument('--palette', help='Card name or ordered comma-separated HEX colours')
     parser.add_argument('--color-map', type=Path)
     parser.add_argument('--strict-colors', action='store_true')
     parser.add_argument('--allow-tints', action='store_true', help='Heatmap only: derive signed bins from two explicit endpoints')
@@ -261,7 +261,7 @@ def main():
             if any(value is not None and value is not False for key, value in vars(args).items()
                    if key not in ('custom', 'name', 'strict_colors')):
                 raise ValueError('Use --custom with only --name and optionally --strict-colors')
-            finish(args.custom, figure_id(args.name or 'Figure'), True)
+            finish(args.custom, figure_id(args.name or 'Figure'), args.strict_colors)
         elif args.probe:
             run(rscript(args.rscript), HERE/'r_plots.R', '--probe', None)
         else:

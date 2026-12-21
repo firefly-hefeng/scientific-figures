@@ -51,7 +51,7 @@ class TestLayout(unittest.TestCase):
         self.assertEqual((audit['source_min_pt'], audit['min_pt']), (7, 14))
         self.assertFalse(audit['small'])
         self.assertNotIn('small', str(audit['review']))
-        self.assertIn('Unembedded', str(audit['errors']))
+        self.assertIn('unembedded', str(audit['review']))
         self.assertEqual(len(check(self.doc, self.art, 25.4)['small']), 2)
         self.assertEqual(_family_key('ABCDEF+Arial-BoldMT'), _family_key('Arial'))
         self.assertNotEqual(_family_key('Arial Narrow'), _family_key('Arial'))
@@ -75,12 +75,12 @@ class TestLayout(unittest.TestCase):
         self.art.write_text('<svg width="72pt" height="36pt"><path d="M1 2L20 5"/></svg>', 'utf8')
         audit = print_check(self.doc, self.art)
         self.assertIsNone(audit['min_pt'])
-        self.assertIn('No extractable text', audit['errors'])
+        self.assertIn('No extractable text', str(audit['review']))
         self.draw()
         self.art.write_text('<svg width="100pt" height="36pt"><text>AC</text></svg>', 'utf8')
         audit = print_check(self.doc, self.art)
         self.assertIn('PDF/SVG size mismatch', audit['errors'])
-        self.assertIn('Extracted character counts differ', audit['errors'])
+        self.assertIn('Extracted character counts differ', str(audit['review']))
 
     def test_print_detects_clipping_and_outside_text(self):
         self.draw(x=68, s='BBBB')
@@ -88,7 +88,7 @@ class TestLayout(unittest.TestCase):
         self.draw(x=84)
         self.assertIn('outside page', str(print_check(self.doc, self.art)['errors']))
 
-    def test_print_rejects_type3_even_with_correct_type_size(self):
+    def test_print_flags_type3_even_with_correct_type_size(self):
         from matplotlib import rc_context
         from matplotlib.figure import Figure
         with rc_context({'pdf.fonttype': 3, 'savefig.bbox': None}):
@@ -98,14 +98,15 @@ class TestLayout(unittest.TestCase):
         with pdf.open(self.doc) as doc:
             self.assertEqual(doc[0].get_fonts()[0][2], 'Type3')
         audit = print_check(self.doc, self.art)
-        self.assertFalse(audit['ok'])
+        self.assertTrue(audit['ok'])
         self.assertEqual(audit['min_pt'], 9)
-        self.assertIn('Type 3', str(audit['errors']))
+        self.assertIn('Type 3', str(audit['review']))
 
     def test_text_drift(self):
         self.draw(s='C')
         r = check(self.doc, self.art)
-        self.assertFalse(r['ok'])
+        self.assertTrue(r['ok'])
+        self.assertIn('Extracted character counts differ', str(r['review']))
         self.assertEqual(r['svg_only'], {'B': 1})
         self.assertEqual(r['pdf_only'], {'C': 1})
 

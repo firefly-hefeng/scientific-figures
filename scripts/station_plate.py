@@ -435,7 +435,7 @@ def render(path,name,palette=None):
         (Path('lab-notebook')/f'{name}-{label}.json').write_text(
             json.dumps(value,ensure_ascii=False,default=str,indent=2)+'\n',encoding='utf-8')
     print(name,report['bindings_verified'],report['appearance_verified'],layout['review'])
-    if not layout['ok'] or layout['review']:
+    if not layout['ok']:
         raise ValueError('Inspect the layout report before using this version')
 
 

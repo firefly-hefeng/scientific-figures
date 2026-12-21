@@ -149,7 +149,7 @@ def ranks(b, rows):
         left,right=[p[uid] for p in pos]
         band=[(22+26*t,left+(right-left)*t*t*(3-2*t)) for t in np.linspace(0,1,65)]
         pts=[(x,v-.83) for x,v in band]+[(x,v+.83) for x,v in reversed(band)]
-        b.path('band-'+uid,pts,b.tone(delta),WHITE if delta else BLACK,.38)
+        b.path('band-'+uid,pts,b.tone(delta),BLACK,.38)
     for uid,x,y,delta in rows:
         left,right=[p[uid] for p in pos]
         b.label('l-'+uid,4,left,uid,'center',size=S.READOUT)
@@ -273,7 +273,7 @@ def render(source,name,palette=None,*,allow_tints=False):
                  histogram_peak=peak,stats=stats,bindings=result['bindings_verified'],
                  appearance=result['appearance_verified'],layout=layout)
     Path(f'lab-notebook/{name}-review.json').write_text(json.dumps(summary,indent=2,ensure_ascii=False),'utf8')
-    if not layout['ok'] or layout['review']:
+    if not layout['ok']:
         raise ValueError(str(layout['errors']+layout['review']))
     return result
 

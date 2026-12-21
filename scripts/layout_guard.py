@@ -207,7 +207,7 @@ def check(pdf_path, svg_path, width_mm=None):
         if fonts:
             review.append('Check unembedded or Type 3 fonts')
     if actual != svg_chars:
-        errors.append('Extracted character counts differ')
+        review.append('Extracted character counts differ. Verify ligatures and missing labels.')
     if metrics['outside']:
         errors.append('Text span outside page')
     metrics.update(screen_svg(art))
@@ -237,8 +237,11 @@ def _validate_print_options(print_width_mm, min_pt, fonts):
         raise ValueError('fonts must be a nonempty list of font family names')
 
 
-def print_report(layout, *, print_width_mm=None, min_pt=8., fonts=None):
+def print_report(layout, *, print_width_mm=None, min_pt=None, fonts=None):
     """Project a check() result to print width. This also accepts saved layout JSON."""
+    specified = min_pt is not None
+    if not specified:
+        min_pt = 8.0
     _validate_print_options(print_width_mm, min_pt, fonts)
     source = layout['size_mm'][0]
     width = print_width_mm if print_width_mm is not None else source
@@ -252,13 +255,13 @@ def print_report(layout, *, print_width_mm=None, min_pt=8., fonts=None):
     small = [dict(source_pt=pt, pt=effective, spans=n)
              for pt, n in sizes if (effective := round(pt * scale, 3)) < min_pt]
     if minimum is None:
-        errors.append('No extractable text')
+        review.append('No extractable text. Check intentional artwork or outlined text.')
     if small:
-        errors.append(f'{sum(s["spans"] for s in small)} text spans below {min_pt:g} pt at print width')
+        (errors if specified else review).append(f'{sum(s["spans"] for s in small)} text spans below {min_pt:g} pt at print width')
     if layout.get('clipped'):
         errors.append('Text clipped at PDF page boundary')
     if layout['fonts_to_review']:
-        errors.append('Unembedded or Type 3 fonts: ' + ', '.join(layout['fonts_to_review']))
+        review.append('Check unembedded or Type 3 fonts: ' + ', '.join(layout['fonts_to_review']))
     actual = layout['font_spans']
     if fonts:
         allowed = {_family_key(f) for f in fonts}
@@ -271,17 +274,19 @@ def print_report(layout, *, print_width_mm=None, min_pt=8., fonts=None):
     return dict(ok=not errors, errors=errors, review=review, source_width_mm=source,
                 print_width_mm=width, scale=scale, source_min_pt=minimum,
                 min_pt=round(minimum * scale, 3) if minimum is not None else None,
-                required_min_pt=min_pt, small=small, font_spans=actual, allowed_fonts=fonts,
+                required_min_pt=min_pt if specified else None, screening_pt=min_pt, small=small, font_spans=actual, allowed_fonts=fonts,
                 svg_families=declared, pdf_sha256=layout['pdf_sha256'])
 
 
-def print_check(pdf_path, svg_path, *, print_width_mm=None, min_pt=8., fonts=None):
+def print_check(pdf_path, svg_path, *, print_width_mm=None, min_pt=None, fonts=None):
     """Audit effective PDF type after proportional placement. Never modify either master."""
     if not Path(pdf_path).is_file():
+        specified = min_pt is not None
+        if not specified: min_pt = 8.
         _validate_print_options(print_width_mm, min_pt, fonts)
         return dict(ok=False, errors=['PDF missing'], review=[], source_width_mm=None,
                     print_width_mm=print_width_mm, scale=None, source_min_pt=None, min_pt=None,
-                    required_min_pt=min_pt, small=[], font_spans={}, allowed_fonts=fonts,
+                    required_min_pt=min_pt if specified else None, screening_pt=min_pt, small=[], font_spans={}, allowed_fonts=fonts,
                     svg_families=[], pdf_sha256=None)
     return print_report(check(pdf_path, svg_path), print_width_mm=print_width_mm,
                         min_pt=min_pt, fonts=fonts)

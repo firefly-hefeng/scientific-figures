@@ -301,6 +301,8 @@ def check(svg, spec, partial=False):
     imgs = Counter(spec.get('images', []))
     words, embedded = Counter(), Counter()
     numbers, swatches, errors = [], set(), set()
+    advice = set()
+    paint = errors if spec.get('strict_colors') else advice
 
     def prop(key, value, style=False):
         key = key.strip().lower()
@@ -310,11 +312,11 @@ def check(svg, spec, partial=False):
                 return
             color = NEUTRALS.get(value.lower(), value.upper())
             if color not in ink:
-                errors.add('ink ' + value[:60])
+                paint.add('ink ' + value[:60])
             swatches.add(color)
         elif key.endswith('opacity'):
             if not re.fullmatch(r'(?:1(?:\.0*)?|100%)', value):
-                errors.add('opacity ' + value)
+                paint.add('opacity ' + value)
         elif key in UNSUPPORTED or key.startswith('on'):
             errors.add('unsupported ' + key)
         elif style and key not in SAFE:
@@ -383,7 +385,7 @@ def check(svg, spec, partial=False):
     appearance = spec.get('appearance', {})
     styled = 0 if partial else _check_appearance(root, appearance, errors)
     return dict(
-        ok=not errors, errors=sorted(errors), palette=spec['palette'], inks=sorted(swatches),
+        ok=not errors, errors=sorted(errors), review=sorted(advice), palette=spec['palette'], inks=sorted(swatches),
         appearance_verified=styled, appearance_requested=len(appearance) if isinstance(appearance, dict) else 0,
         bindings_verified=verified, bindings_requested=len(bindings) if isinstance(bindings, dict) else 0,
         partial=partial, labels=sum(words.values()), numbers=len(numbers), images=sum(embedded.values()),

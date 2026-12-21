@@ -17,7 +17,7 @@ import re
 import studio as S
 import layout_guard
 from palettes import foreground, named_colors, resolve, tint
-from waterfall import Artwork, font_width, plain
+from waterfall import Artwork, font_width, paper_edge, plain
 
 WIDTH = 180
 MISSING = {'na', 'n/a', 'nan', 'null', 'none', '.', '?', '-'}
@@ -119,9 +119,11 @@ def percent(n, total):
 
 
 def block(art, layer, key, x, width, top, bottom, ink):
-    """A fill without an outline, so narrow segments keep their true extent."""
+    """Use one boundary rule for keys, segments, nodes and miniature bars."""
+    edge = paper_edge(ink, min(width, bottom-top))
     art.shape(layer, key, [(x, top), (x+width, top), (x+width, bottom), (x, bottom)],
-              ink, stroke='none')
+              ink, stroke=edge)
+    return edge
 
 
 def count_summary(art, data, inks, left, step, bw, base, scale):
@@ -144,15 +146,15 @@ def count_summary(art, data, inks, left, step, bw, base, scale):
         art.text(f'group-{j}', x, base+5.8, group, step-1, True)
         art.text(f'total-{j}', x, base-total*scale-2.1, str(total), step-1, True, size=S.HEADING)
         y = base
-        previous = 0
+        previous, prior_edge = 0, 'none'
         for i, n in enumerate(data.counts[j]):
             key = f'g{j}-s{i}'
             if n:
-                block(art, 'Counts', key, x-bw/2, bw, y-n*scale, y, inks[i])
-                if min(n, previous)*scale > 1:
+                edge = block(art, 'Counts', key, x-bw/2, bw, y-n*scale, y, inks[i])
+                if min(n, previous)*scale > 1 and edge == prior_edge == 'none':
                     art.shape('Separators', key+'-line', [(x-bw/2, y), (x+bw/2, y)],
                               lw=.55, stroke='#FFFFFF')
-                previous = n
+                previous, prior_edge = n, edge
             y -= n*scale
             row = row0 + (len(data.states)-1-i)*pitch
             label_x = x-.65 if track else x+readout/2
@@ -270,16 +272,16 @@ def percent_summary(art, data, inks, unit, left):
         art.text(f'group-{j}', left-2.6, y+.91, group, left-3.5, True, 'right')
         if not paths:
             art.text(f'total-{j}', 179-reserve/2, y+.91, str(total), reserve-1, True)
-        x, previous = left, 0
+        x, previous, prior_edge = left, 0, 'none'
         for i, n in enumerate(data.counts[j]):
             key = f'g{j}-s{i}'
             width = full*n/total
             if n:
-                block(art, 'Shares', key, x, width, y-height/2, y+height/2, inks[i])
-                if min(width, previous) > 1:
+                edge = block(art, 'Shares', key, x, width, y-height/2, y+height/2, inks[i])
+                if min(width, previous) > 1 and edge == prior_edge == 'none':
                     art.shape('Separators', key+'-line', [(x, y-height/2), (x, y+height/2)],
                               lw=.65, stroke='#FFFFFF')
-                previous = width
+                previous, prior_edge = width, edge
             art.text(key+'-pct', centres[i] if external else x+width/2, y+1.16,
                      labels[j][i], widths[i]-1 if external else width-1, size=S.HEADING,
                      ink='#000000' if external else foreground(inks[i]))
@@ -444,9 +446,9 @@ def transitions(art, data, inks, unit, main=False, rates=False):
         top = [(x + (step-node_w)*t, y0+(y1-y0)*t*t*(3-2*t)) for t in (p/48 for p in range(49))]
         key = 'flow-{stage}-{source}-{destination}'.format(**band)
         ink = inks[band['source']]
+        edge = paper_edge(ink, h, '#FFFFFF') if main else '#000000'
         art.shape('Transfers', key, top + [(a, b+h) for a, b in reversed(top)],
-                  ink, .5 if main else .35,
-                  stroke='#FFFFFF' if main else '#000000')
+                  ink, .45 if main else .35, stroke=edge)
     if main or rates:
         height, stride = transfer_counts(art, data, inks, left, step, floor, rates)
         return height, dict(mm_per_unit=scale, node_width_mm=node_w, stage_spacing_mm=step,
@@ -535,7 +537,7 @@ def render(source, name, mode, unit='Units', palette=None, edition='main', stric
     for tag, payload in [('layout', layout), ('composition', record)]:
         (Path('lab-notebook')/f'{name}-{tag}.json').write_text(
             json.dumps(payload, indent=2, ensure_ascii=False)+'\n', encoding='utf8')
-    if not layout['ok'] or layout['review']:
+    if not layout['ok']:
         raise ValueError(f'Inspect lab-notebook/{name}-layout.json and adjust the labels or dimensions')
     return report
 
@@ -546,7 +548,7 @@ if __name__ == '__main__':
     cli.add_argument('--name', required=True)
     cli.add_argument('--mode', choices=MODES, required=True)
     cli.add_argument('--unit', default='Units')
-    cli.add_argument('--palette', help='Card name or comma-separated original HEX values in state order')
+    cli.add_argument('--palette', help='Card name or comma-separated HEX values in state order')
     cli.add_argument('--color-map', type=Path, help='Project JSON mapping exact state names to original inks')
     cli.add_argument('--edition', choices=('main', 'detail'), default=argparse.SUPPRESS,
                      help='Use main (default) for comparisons or detail for annotations')

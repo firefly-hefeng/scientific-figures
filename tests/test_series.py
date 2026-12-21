@@ -1,5 +1,6 @@
 """Exercise the CSV-to-vector commands in fresh workspaces and review them together."""
 import json
+import shutil
 import os
 from pathlib import Path
 import subprocess
@@ -99,7 +100,8 @@ class SeriesTests(unittest.TestCase):
     def test_export_and_review(self):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)
-            plan = []
+            pairs = workspace / 'exports'
+            pairs.mkdir()
             for i in range(1, len(CASES)+1):
                 name = render_case(ROOT, workspace, i)
                 project = workspace / name
@@ -112,17 +114,11 @@ class SeriesTests(unittest.TestCase):
                 self.assertGreaterEqual(layout['min_pt'], 8, name)
                 self.assertTrue(layout['font_spans'], name)
                 self.assertFalse(layout['fonts_to_review'], name)
-                plan.append(dict(id=name, svg=f'{name}/figures/{name}.svg'))
-            plan[9]['checks'] = [dict(match='item1_item1_min[0-9]*', count=17,
-                                      panel='p1', inside_mm=[128, 0, 180, 146.2])]
-            plan[11]['checks'] = [dict(match='item0_item0_g*-raw*', count=237, panel='p0')]
-            plan[13]['checks'] = [dict(match='item0_item0_bar-*-rep-*', count=36),
-                                  dict(match='item0_item1_bar-*-estimate', count=8)]
-            (workspace / 'plan.json').write_text(json.dumps(plan), 'utf8')
-            subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/batch_review.py'),
-                            'plan.json', '--out', 'review'], cwd=workspace, check=True, timeout=90)
+                for ext in ('.pdf', '.svg'):
+                    shutil.copyfile(project / 'figures' / (name+ext), pairs / (name+ext))
+            subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/review.py'),
+                            str(pairs), '--out', 'review', '--geometry'], cwd=workspace, check=True, timeout=90)
             report = json.loads((workspace / 'review/review.json').read_text('utf8'))
-            self.assertTrue(report['contracts_ok'])
-            self.assertEqual(report['checked_rules'], 4)
-            self.assertEqual(report['visual_review'], 'pending')
-            self.assertEqual(len(report['sheets']), 3)
+            self.assertEqual(len(report['figures']), len(CASES))
+            self.assertTrue(all(f['ok'] and f['geometry'] for f in report['figures']))
+            self.assertEqual(len(list((workspace / 'review').glob('sheet-*.png'))), 3)

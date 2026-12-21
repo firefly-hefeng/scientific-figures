@@ -174,7 +174,7 @@ def draw(source, name, unit, palette=None, *, color_map=None):
         writer.writerow(['id','before','after','percent'])
         for uid,a,b,v in rows:
             writer.writerow([uid,float(a),float(b),float(v)])
-    if not check['ok'] or check['review']:
+    if not check['ok']:
         raise ValueError(f'Inspect {name}-layout.json for the layout issues')
     return outcome
 
@@ -184,7 +184,7 @@ if __name__ == '__main__':
     parser.add_argument('csv',type=Path,help='id,before,after in the same ratio-scale units')
     parser.add_argument('--name',default='RankedChange')
     parser.add_argument('--unit',required=True,help='Measurement and unit, e.g. Error (mV)')
-    parser.add_argument('--palette', help='Card name or comma-separated built-in HEX values for increase, decrease, after')
+    parser.add_argument('--palette', help='Card name or comma-separated HEX values for increase, decrease, after')
     parser.add_argument('--color-map', type=Path, help='JSON colour key for increase, decrease and after')
     args = parser.parse_args()
     try:

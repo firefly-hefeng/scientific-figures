@@ -13,7 +13,7 @@ import re
 
 from lxml import etree as ET
 import layout_guard
-from palettes import resolve, resolve_roles
+from palettes import resolve_roles
 import studio
 import style_guard
 
@@ -22,6 +22,7 @@ SPLIT = 84
 CENTERS = {2: [(27, 32), (57, 32)],
            3: [(29, 28), (55, 28), (42, 28 + 13 * math.sqrt(3))]}
 RADIUS = 22
+RING_PT, EDGE_PT = 1.7, .4
 REGIONS = {2: {'10': (17, 32), '01': (67, 32), '11': (42, 32)},
            3: {'100': (16, 27), '010': (68, 27), '001': (42, 61),
                '110': (42, 19), '101': (27.5, 44), '011': (56.5, 44), '111': (42, 35.5)}}
@@ -116,11 +117,13 @@ class Plan:
         self.words.append((name, x, y, value, size, align, bold))
 
     def ring(self, i, center, color):
-        name = f'set-{i}'
-        self.spec['appearance'][self.key(0, name)] = {
-            'fill': 'none', 'stroke': color, 'stroke-width': 1.38}
-        self.paths.append(('Set outlines', name, studio.Circle(center, RADIUS, facecolor='none',
-                                                              edgecolor=color, linewidth=1.38)))
+        # All sets have the same weight. Keep the two strokes independently editable.
+        for name, ink, width in ((f'set-{i}-base', BLACK, RING_PT+2*EDGE_PT),
+                                 (f'set-{i}', color, RING_PT)):
+            self.spec['appearance'][self.key(0, name)] = {
+                'fill': 'none', 'stroke': ink, 'stroke-width': width}
+            self.paths.append(('Set outlines', name, studio.Circle(center, RADIUS, facecolor='none',
+                                                                  edgecolor=ink, linewidth=width)))
 
     def path(self, layer, name, pts, color='none', lw=.55):
         key = self.key(0, name)
@@ -155,12 +158,7 @@ class Plan:
 def plan(data, palette=None, *, color_map=None):
     n = len(data.names)
     height = 78 if n == 3 else 61
-    # A colour that works in a filled bar can disappear on the unfilled rings.
-    if palette is None and color_map is None:
-        palette, inks = resolve(None, n, role='lines', labels=data.names)
-        mapping = None
-    else:
-        palette, inks, mapping = resolve_roles(palette, data.names, color_map)
+    palette, inks, mapping = resolve_roles(palette, data.names, color_map)
     spec = dict(palette=palette, labels=Counter(), numbers=0, numeric_values=[],
                 bindings={}, appearance={}, images=[])
     if mapping:
@@ -207,7 +205,14 @@ def check_rings(svg, n):
     root = ET.parse(str(svg))
     rings = []
     for i, center in enumerate(CENTERS[n]):
-        path, = root.findall(f".//*[@id='item0_item0_set-{i}']/{{*}}path")
+        ring, = root.findall(f".//*[@id='item0_item0_set-{i}']")
+        under, = root.findall(f".//*[@id='item0_item0_set-{i}-base']")
+        path, = ring.findall('{*}path')
+        base, = under.findall('{*}path')
+        if (ring.getprevious() != under or base.get('d') != path.get('d')
+                or base.get('transform') != path.get('transform')
+                or under.get('transform') != ring.get('transform')):
+            raise ValueError(f'Incorrect backing for set {i}')
         d = path.get('d').split()
         if d[0] != 'M' or d[-1] != 'z' or d.count('C') != 8:
             raise ValueError('Unexpected circle export')
@@ -265,7 +270,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('csv', type=Path, help='UTF-8 CSV with unique id and two or three 0/1 columns')
     parser.add_argument('--name', default='venn', help='Output file stem in the working directory')
-    parser.add_argument('--palette', help='Card name or comma-separated built-in HEX values in set column order')
+    parser.add_argument('--palette', help='Card name or comma-separated HEX values in set column order')
     parser.add_argument('--color-map', type=Path, help='JSON colour key by exact set name')
     args = parser.parse_args()
     try:

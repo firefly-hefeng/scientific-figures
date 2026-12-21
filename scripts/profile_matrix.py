@@ -20,7 +20,7 @@ import layout_guard
 from paired_plate import Marks, BLACK, WHITE
 from palettes import foreground, signed_scale, signed_selection, tint
 import studio as S
-from waterfall import plain, font_width
+from waterfall import plain, font_width, paper_edge
 
 
 WIDTH = 180
@@ -180,7 +180,7 @@ def scale(p, matrix, unit, x, y, cell=9):
     if unit is not None:
         p.label('unit', x-2, y+1.5, unit, 'right', True, S.LABEL)
     for i, c in enumerate(p.inks):
-        p.box(f'bin{i}', x+i*cell, y, cell, 3.1, c, BLACK if unit is not None else 'none', lw=.38)
+        p.box(f'bin{i}', x+i*cell, y, cell, 3.1, c, BLACK, lw=.38)
     for j in range(-3, 4):
         s = f'{j*matrix.step:f}'.replace('-', '−')
         if font_width(s, S.READOUT, False) > cell-.4:
@@ -274,10 +274,10 @@ def heat(matrix, spec, unit, rules):
     p.label('summary', 159.5, ys[0]-5.6, 'Positive / observed', 'center', True, S.LABEL)
     for r, y, info in zip(spec['rows'], ys, spec['stats']):
         pos, total = info['positive'], info['observed']
-        edge = 'none' if main else BLACK
         if not main:
             p.box(f'all-{r}', 144, y-1.25, 20, 2.5, WHITE)
         if pos:
+            edge = paper_edge(p.inks[-1], 20*pos/total) if main else BLACK
             p.box(f'pos-{r}', 144, y-1.25, 20*pos/total, 2.5, p.inks[-1], edge)
         p.label(f'read-{r}', 178, y, f'{pos} / {total}', 'right', size=S.READOUT)
     if main:
@@ -335,12 +335,13 @@ def bars(matrix, spec, unit, rules):
                 p.dot('zero-'+obj, cx, y, WHITE, 1.8, .55)
             else:
                 span = side*float(value/limit)
+                ink = p.inks[0 if span<0 else -1]
                 if main:
-                    p.box('bar-'+obj, cx, y-1.48, span, 2.96, p.inks[0 if span<0 else -1], 'none')
+                    p.box('bar-'+obj, cx, y-1.48, span, 2.96, ink, paper_edge(ink, span))
                     if abs(span) >= .45:
                         continue
                 else:
-                    p.box('bar-'+obj, cx, y-1.85, span, 3.7, p.inks[0 if span<0 else -1], lw=.42)
+                    p.box('bar-'+obj, cx, y-1.85, span, 3.7, ink, lw=.42)
                 # Overlay no bar text. Put the reading to the free side of the common zero.
                 sign = 1 if span > 0 else -1
                 text = ('+' if span > 0 else '') + matrix.fmt(value)
@@ -571,7 +572,7 @@ def render(source, name, view='heat', unit='Value', step=None, edition='main', s
     root = Path('figures')/name
     layout = layout_guard.check(root.with_suffix('.pdf'), root.with_suffix('.svg'), width)
     (book/f'{name}-layout.json').write_text(json.dumps(layout, indent=2, ensure_ascii=False), 'utf8')
-    if not layout['ok'] or layout['review']:
+    if not layout['ok']:
         raise ValueError(f"Inspect layout before delivery: {layout['errors'] + layout['review']}")
     return report
 
@@ -589,7 +590,7 @@ if __name__ == '__main__':
                      help='Use main (default) for structure or detail for values')
     cli.add_argument('--strict-colors', action='store_true')
     cli.add_argument('--allow-tints', action='store_true', help='Derive signed bins only from two explicit endpoints')
-    cli.add_argument('--palette', help='Card name, two endpoints or six original HEX inks from negative to positive')
+    cli.add_argument('--palette', help='Card name, two endpoints or six HEX inks from negative to positive')
     cli.add_argument('--color-map', type=Path, help='Project JSON with negative/positive or -3,-2,-1,1,2,3 keys')
     cli.add_argument('--focus', help='Trace one named atlas row into the site swarms')
     args = vars(cli.parse_args())

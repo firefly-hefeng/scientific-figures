@@ -1,4 +1,4 @@
-import hashlib
+import hashlib, re, warnings
 import json
 from pathlib import Path
 
@@ -76,8 +76,8 @@ def pool(palette):
     if not isinstance(palette, str):
         raise ValueError('Expected a card name or comma-separated source HEX values')
     inks = [part.strip().upper() for part in palette.split(',')]
-    if len(set(inks)) != len(inks) or any(ink not in SOURCES for ink in inks):
-        raise ValueError('Use distinct original HEX values from the eight cards')
+    if len(set(inks)) != len(inks) or any(not re.fullmatch(r'#[0-9A-F]{6}',ink) for ink in inks):
+        raise ValueError('Use distinct #RRGGBB values')
     return inks
 
 
@@ -93,15 +93,15 @@ def named_colors(path, labels, palette=None):
     if 'palette' in data and not isinstance(data['palette'], str):
         raise ValueError('Invalid palette')
     card = data.get('palette', palette)
-    allowed = pool(card) if card is not None else SOURCES
+    allowed = pool(card) if card is not None else None
     if palette is not None and card != palette and pool(palette) != allowed:
         raise ValueError('Conflicting palette restrictions')
     colors = {}
     for name, value in table.items():
         if not name or name != name.strip() or not name.isprintable():
             raise ValueError('Use exact nonempty labels without surrounding whitespace')
-        if not isinstance(value, str) or value.upper() not in allowed:
-            raise ValueError(f'{name!r} must use an available original swatch')
+        if not isinstance(value, str) or not re.fullmatch('#[0-9a-fA-F]{6}',value) or (allowed is not None and value.upper() not in allowed):
+            raise ValueError(f'{name!r} must use #RRGGBB within any requested palette')
         colors[name] = value.upper()
     if len(set(colors.values())) != len(colors):
         raise ValueError('Use distinct swatches for distinct names')
@@ -170,7 +170,7 @@ def _spread(inks, n, role, cvd):
             return (255-max(rgb)+min(rgb)) * (1-luminance(inks[b])) * gaps[a,b]
         from itertools import permutations
         return [inks[i] for i in max(permutations(range(len(inks)), 2), key=emphasis)]
-    # Maximin with multiple starts. Avoid enumerating 44! / (44 - n)! full permutations.
+    # Maximin with multiple starts. Avoid enumerating every permutation of originals.
     options = []
     for seed in range(len(inks)):
         order = [seed]
@@ -250,11 +250,7 @@ def resolve(palette, n, *, role='category', labels=(), cvd=False, allow_mix=Fals
         raise ValueError('Invalid number of colour roles')
     available = pool(palette) if palette is not None else sorted(SOURCES)
     explicit = palette is not None and palette not in palettes
-    if not explicit and role in ('category', 'flow', 'highlight'):
-        # Screen near-paper fills on the actual white ground, before the spacing search.
-        visible = [h for h in available if 1.05/(luminance(h)+.05) >= 1.35]
-        if len(visible) >= n:
-            available = visible
+    # Fill and outlined-mark pools retain pale originals. Only bare lines have a paper cutoff.
     if n > len(available):
         raise ValueError('Not enough distinct source inks for the requested roles')
     if explicit:
@@ -262,7 +258,8 @@ def resolve(palette, n, *, role='category', labels=(), cvd=False, allow_mix=Fals
             raise ValueError(f'Provide exactly {n} source inks in role order, or supply a named map for a subset')
         chosen = available
         if role == 'lines':
-            _line_pool(chosen, n, True)
+            if any(1.05 / (luminance(c) + .05) < 3 for c in chosen):
+                warnings.warn('Light line on white. Check its actual background, casing and width.')
     else:
         chosen = None
         if palette is None and n > 1 and not allow_mix:
@@ -270,7 +267,7 @@ def resolve(palette, n, *, role='category', labels=(), cvd=False, allow_mix=Fals
         if chosen is None:
             chosen = _choose(available, n, role, cvd)
     if role == 'ordered' and any(luminance(a) <= luminance(b) for a,b in zip(chosen,chosen[1:])):
-        raise ValueError('Ordered inks must run from light to dark')
+        warnings.warn('Ordered inks do not run from light to dark. Check direction and legend.')
     if labels and len(labels) != n:
         raise ValueError('Supply one label per role')
     return (palette if palette in palettes else ','.join(chosen)), chosen
@@ -357,7 +354,7 @@ def signed_scale(palette, strict=False, bars=False, *, allow_mix=False, allow_ti
     if bars:
         return key, [negative,positive], {}
     if not allow_tints:
-        raise ValueError('Use six original HEX values for signed bins, or explicitly request --allow-tints for two endpoints')
+        raise ValueError('Use six HEX values for signed bins, or explicitly request --allow-tints for two endpoints')
     spec = dict(palette=key)
     return key, [negative,tint(spec,negative,60),tint(spec,negative,25),
                  tint(spec,positive,25),tint(spec,positive,60),positive], spec['tints']
@@ -496,7 +493,7 @@ if __name__ == '__main__':
             # A single-card match can differ from the unrestricted assignment.
             distances = np.linalg.norm(_lab(args.targets)-_lab(inks), axis=1)
             for label, target, ink, delta in zip(args.labels, args.targets, inks, distances):
-                print(f'{label}  {target.upper()} -> {ink} ({SOURCES[ink]})  DeltaE76={delta:.2f}')
+                print(f'{label}  {target.upper()} -> {ink} ({SOURCES.get(ink, "custom")})  DeltaE76={delta:.2f}')
         if len(inks)>1 and (args.cvd or args.flow or args.levels):
             gaps = _gaps(inks,lines=args.lines,flow=args.flow,cvd=args.cvd,levels=args.levels)
             for i,a in enumerate(args.labels):

@@ -32,7 +32,6 @@ make_upset <- function(data, unit, card, opts) {
   amounts <- c(nrow(bits), sum(keep), sum(degree == 1), sum(degree > 1), sum(!keep))
   inks <- unname(figure_colours(opts, c("single", "shared")))
   colours <- ifelse(k == 1, inks[1], inks[2])
-  inactive <- if (isTRUE(opts$strict)) "#000000" else opts$tint("#000000", 25)
   groups <- paste(levels, ifelse(levels == 1, "set", "sets"))
   ticks <- pretty(c(0, max(sizes)), 3)
   ticks <- unique(as.integer(ticks[ticks >= 0 & ticks <= max(sizes)]))
@@ -67,12 +66,13 @@ make_upset <- function(data, unit, card, opts) {
       Set = ComplexHeatmap::anno_text(sets, gp = font(8.8), width = mm(18),
                                      just = "left", location = mm(0)),
       Members = ComplexHeatmap::anno_barplot(totals, width = mm(22), axis = FALSE,
-        border = FALSE, bar_width = .65, extend = 0, gp = grid::gpar(fill = inks, col = NA)),
+        border = FALSE, bar_width = .65, extend = 0,
+        gp = grid::gpar(fill = inks, col = "black", lwd = .7)),
       Total = ComplexHeatmap::anno_text(set_sizes, gp = font(8.7, "bold"), width = mm(8),
                                        just = "right", location = mm(8)),
       Spacer = ComplexHeatmap::anno_empty(width = mm(spacer), border = FALSE),
       gap = mm(1.4), show_annotation_name = FALSE)
-    ht <- ComplexHeatmap::UpSet(m, comb_col = colours, pt_size = mm(3.8), lwd = 1.8,
+    ht <- ComplexHeatmap::UpSet(m, comb_col = "black", pt_size = mm(3.8), lwd = 1.4,
       name = "Membership", bg_col = "#FFFFFF", bg_pt_col = "#FFFFFF",
       set_order = seq_along(sets), comb_order = ord,
       top_annotation = top, left_annotation = side, right_annotation = NULL,
@@ -83,15 +83,22 @@ make_upset <- function(data, unit, card, opts) {
     for (i in seq_along(levels)) {
       sub <- ord[k[ord] == levels[i]]
       ComplexHeatmap::decorate_heatmap_body("Membership", {
+        # UpSet uses one ink for dots and joins. Cover only active dots with
+        # outlined source fills, keeping joins black even for near-white inks.
+        active <- unclass(m)[, sub, drop = FALSE]
+        ix <- which(active == 1, arr.ind = TRUE)
+        grid::grid.points((ix[, 2] - .5) / length(sub), 1 - (ix[, 1] - .5) / length(sets),
+                          pch = 21, size = mm(3.8),
+                          gp = grid::gpar(fill = colours[sub[ix[, 2]]], col = "black", lwd = .7))
         # Leave the connecting line unobstructed when it spans inactive sets.
-        outside <- apply(unclass(m)[, sub, drop = FALSE], 2, function(bits) {
+        outside <- apply(active, 2, function(bits) {
           members <- which(bits == 1)
           seq_along(bits) < min(members) | seq_along(bits) > max(members)
         })
         ix <- which(outside, arr.ind = TRUE)
         if (nrow(ix)) {
           grid::grid.points((ix[, 2] - .5) / length(sub), 1 - (ix[, 1] - .5) / length(sets),
-                            pch = 16, size = mm(1.1), gp = grid::gpar(col = inactive))
+                            pch = 16, size = mm(.75), gp = grid::gpar(col = "black"))
         }
       }, column_slice = i)
       ComplexHeatmap::decorate_annotation("Exact", {
@@ -114,7 +121,8 @@ make_upset <- function(data, unit, card, opts) {
                       gp = font(9.1, c("bold", "plain", "plain", "plain", "plain")))
       grid::grid.text(amounts[1], x = mm(50.8), y = y[1], just = "right", gp = font(9.4, "bold"))
       grid::grid.text(amounts[-1], x = mm(50.8), y = y[-1], just = "right", gp = font(9, "bold"))
-      grid::grid.rect(mm(2), y[3:4], mm(4), mm(2.8), gp = grid::gpar(fill = inks, col = NA))
+      grid::grid.rect(mm(2), y[3:4], mm(4), mm(2.8),
+                      gp = grid::gpar(fill = inks, col = "black", lwd = .7))
       grid::grid.text("Set", mm(0), top_y + mm(4), just = "left", gp = font(8.9, "bold"))
       grid::grid.text("Total", mm(50.8), top_y + mm(4), just = "right", gp = font(8.9, "bold"))
       grid::grid.segments(mm(0), top_y + mm(c(33, 1)), mm(50.8), top_y + mm(c(33, 1)),

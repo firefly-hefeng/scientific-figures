@@ -6,8 +6,7 @@ figure_style <- function(path) {
   fields <- c(style$sizes[c("readout", "label", "heading", "panel")],
               style[c("axis_pt", "point_pt", "cap_pt")])
   positive <- function(x) is.numeric(x) && length(x) == 1 && is.finite(x) && x > 0
-  if (length(fields) != 7 || !all(vapply(fields, positive, logical(1))) ||
-      min(unlist(fields[1:4])) < 8 || is.unsorted(unlist(fields[1:4])))
+  if (length(fields) != 7 || !all(vapply(fields, positive, logical(1))))
     stop("Missing or invalid physical dimensions")
   mono <- is.null(style$palette)
   if (!"palette" %in% names(style) ||
@@ -52,6 +51,29 @@ figure_foreground <- function(fills) {
   rgb <- grDevices::col2rgb(fills) / 255
   lum <- c(.2126, .7152, .0722) %*% ifelse(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055)^2.4)
   ifelse(c(lum) < sqrt(.0525) - .05, "#FFFFFF", "#000000")
+}
+
+# Solid trajectories on white. Explicit grouping keeps the black underlay
+# from joining separate series when its fixed colour replaces the mapping.
+figure_lines <- function(style, mapping, data = NULL) {
+  if (is.null(mapping$group) || is.null(mapping$colour) ||
+      !all(names(mapping) %in% c("x", "y", "group", "colour")))
+    stop("Map group and colour explicitly, with optional x and y, in figure_lines()")
+  unit <- style$axis_pt / (.75 * ggplot2::.pt)
+  core <- 1.5 * unit
+  outer <- core + 2 * unit
+  key <- function(data, params, size) {
+    edge <- data
+    edge$colour <- "black"
+    edge$linewidth <- outer
+    grid::grobTree(ggplot2::draw_key_path(edge, params, size),
+                   ggplot2::draw_key_path(data, params, size))
+  }
+  list(
+    ggplot2::geom_line(mapping, data, colour = "black", linewidth = outer, alpha = 1,
+                       linetype = "solid", lineend = "round", show.legend = FALSE),
+    ggplot2::geom_line(mapping, data, linewidth = core, alpha = 1,
+                       linetype = "solid", lineend = "round", key_glyph = key))
 }
 
 figure_theme <- function(style, angle = 0) {

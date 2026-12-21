@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <strong>Scientific palettes, detailed graphics and precise multi-panel layouts</strong><br>
-  <sub>Agent Skill　·　V4　·　SVG / PDF / PNG</sub>
+  <strong>Scientific palettes, visual references and editable multi-panel figures</strong><br>
+  <sub>Agent Skill　·　V5.1　·　SVG / PDF / PNG</sub>
 </p>
 
 <p align="center">
   <a href="#install"><img src="docs/buttons/install-en.svg" height="33" alt="Install"></a>&thinsp;
   <a href="#reproduce"><img src="docs/buttons/render-en.svg" height="33" alt="Reproduce"></a>&thinsp;
-  <a href="references/palettes.png"><img src="docs/buttons/colors-en.svg" height="33" alt="Palettes"></a>&thinsp;
+  <a href="gallery/palettes/overview.png"><img src="docs/buttons/colors-en.svg" height="33" alt="Palettes"></a>&thinsp;
   <a href="https://github.com/firefly-hefeng/scientific-figures/archive/refs/heads/main.zip"><img src="docs/buttons/download-en.svg" height="33" alt="Download ZIP"></a>&thinsp;
   <a href="README.md"><img src="docs/buttons/language-en.svg" height="33" alt="中文"></a>
 </p>
@@ -23,17 +23,23 @@
   <a href="SKILL.md"><img src="docs/badges/guide-en.svg" height="24" alt="Skill guide"></a>
 </p>
 
-**Colour**　Start with one of [eight palettes with 44 inks](references/palettes.png), supplement it when needed and keep group colours consistent across panels.<br>
-**Layers**　Add confidence bands and marginal densities to plots. Edit illustrations layer by layer.<br>
-**Layout**　Place panels in millimetres and align heatmaps, ridgelines and forest plots row by row.
+Scientific Figures helps agents plan, draw and refine research figures from tables, microscopy and study designs. Begin with what readers need to compare, then choose the chart, layout and tools.
 
----
+- **Colour**　[Eight palettes and 44 source colours](gallery/palettes/index.md) preview marks, strokes, intervals and adjacent fills. Adapt them to your data or use your own colours.
+- **Learning from a reference**　When you supply a visual example, the [reference guide](references/design/inspiration.md) walks through the whole page, a distinctive technique, its scientific meaning in the new figure and a side-by-side review. No reference is required for free design.
+- **Refinement**　The [refinement guide](references/design/refinement.md) and [asset guide](assets/catalog/index.md) connect original images, details and quantitative marks while keeping annotations editable.
+
+[![Eight palettes with points, strokes and light fills](gallery/palettes/overview.png)](gallery/palettes/index.md)
+
+## Learn from four examples
+
+The [gallery](gallery/index.md) retains the V4 plates and their source code. The layouts illustrate choices for specific studies. Adapt them to your own question.
 
 <a id="gallery"></a>
 
 ## 01　Common statistical plots
 
-[![Aligned heatmap, ridgelines and intervals above a network, paired observations and a regression with marginal densities](references/V4-F1.png)](docs/plates/F1.pdf)
+[![Aligned heatmap, ridgelines and intervals above a network, paired observations and a regression with marginal densities](gallery/F1.png)](docs/plates/F1.pdf)
 
 **Simulated data**　·　[PDF](docs/plates/F1.pdf)　 [Layered SVG](docs/plates/F1.svg)　 [Input](scripts/examples/pairs.csv)　 [Source](scripts/examples/v4/quant.py)
 
@@ -41,7 +47,7 @@
 
 ## 02　Fine control of figure details
 
-[![A single immunohistochemistry field, three registered windows, an RGB line scan and channel histograms](references/V4-F2.png)](docs/plates/F2.pdf)
+[![A single immunohistochemistry field, three registered windows, an RGB line scan and channel histograms](gallery/F2.png)](docs/plates/F2.pdf)
 
 **Microscopy**　·　[PDF](docs/plates/F2.pdf)　 [Layered SVG](docs/plates/F2.svg)　 [Original image](scripts/examples/v4/ihc.png)　 [Source](scripts/examples/v4/microscopy.py)
 
@@ -49,7 +55,7 @@
 
 ## 03　Controlled generation of biological illustrations, natural forms and visual assets
 
-[![A colonic crypt in cross section and an unfolded detail of epithelial cells, the basement membrane and lamina propria](references/V4-F3.png)](docs/plates/F3.pdf)
+[![A colonic crypt in cross section and an unfolded detail of epithelial cells, the basement membrane and lamina propria](gallery/F3.png)](docs/plates/F3.pdf)
 
 **Schematic, not to scale**　·　[PDF](docs/plates/F3.pdf)　 [Layered SVG](docs/plates/F3.svg)　 [Source](scripts/examples/v4/tissue.py)
 
@@ -57,7 +63,7 @@
 
 ## 04　Complex multi-panel layouts
 
-[![A 180 by 208 mm plate with sixteen panels including a tall paired comparison, resampling distributions and a correlation matrix](references/V4-F4.png)](docs/plates/F4.pdf)
+[![A 180 by 208 mm plate with sixteen panels including a tall paired comparison, resampling distributions and a correlation matrix](gallery/F4.png)](docs/plates/F4.pdf)
 
 **Same simulated data as figure 01**　·　[PDF](docs/plates/F4.pdf)　 [Layered SVG](docs/plates/F4.svg)　 [Source](scripts/examples/v4/dense.py)
 
@@ -99,7 +105,7 @@ Rendering needs a working plotting environment. An agent without code execution 
 Run this from the root of a Git clone. The archive contains the committed instructions, scripts, dependency list, reference images and example inputs under a single directory.
 
 ```sh
-git archive --format=zip --prefix=scientific-figures/ --output=scientific-figures.zip HEAD SKILL.md requirements.txt scripts references
+git archive --format=zip --prefix=scientific-figures/ --output=scientific-figures.zip HEAD SKILL.md agents assets gallery requirements.txt scripts references
 ```
 
 </details>
@@ -124,38 +130,27 @@ For one plate, replace `all` with `quant`, `microscopy`, `tissue` or `dense`. Ch
 | `code/` · `data/` | Run-specific scripts, inputs and derived tables |
 | `lab-notebook/` | Millimetre coordinates, file hashes and previews |
 
-Run `python scripts/palettes.py --list` and inspect the reference. Use the original HEX values printed on the reference. Bars, distribution fills and ribbons keep full-strength inks. Pass the same local image via `--reference` at planning and final review. The optional local index binds marked originals to cards by SHA-256. Check every selected ink in the SVG and PDF and inspect the rendered pair. Preserve established group colours and record exceptions. Only use `--allow-tints` with explicit endpoints when a measured scale needs intermediate bins. Use `--targets` to match reference anchors, a [named colour key](references/style-check.md#按名称复用项目配色) via `--color-map states.json` to preserve groups, or `--palette` with a quoted, comma-separated HEX sequence. Record the reference, rationale and source inks in the [design](references/series-review.md) under `color`. Unassigned legacy renders are proofs only. Check contrast and similar fills in the [proof reports](references/finishing.md).
+## Make a figure for your study
 
-New plots start at 8 pt for values, 8.5 pt for ticks and legends, and 9 pt for axis labels at final size. Check the embedded font and physical sizes in the layout report. With an existing R installation, run `python scripts/r_plots.py --probe` for [optional R renderers](references/r-plots.md) using ComplexHeatmap, ggridges, ggbeeswarm and ggalluvial.
+Start with the [design guide](references/design/studio.md) and [visual principles](references/design/visual.md). Consult the guides for [statistics](references/domains/statistics.md), [omics](references/domains/omics.md) or [spatial images](references/domains/spatial.md) as needed. The [tools guide](references/tools/workbench.md) covers Python and optional R renderers. Use [assembly](references/tools/assembly.md) for physical placement and [review](references/production/review.md) to check the rendered output.
 
-Explore the [production notes in Chinese](references/production.md), [eight palettes](references/palettes.png) and [assembly code](scripts/studio.py).
+Choose the commands you need. Substitute authorised inputs and fresh output directories.
 
-### Check a new figure
+~~~sh
+python -B scripts/palettes.py --list --contrast
+python -B scripts/reference.py compare reference.png figures/F.pdf --out proof/comparison
+python -B scripts/review.py figures --out proof/figures --geometry
+python -B scripts/r_plots.py --probe
+~~~
 
-**One figure per session.** Start each figure in the same manuscript directory. Before choosing a chart, use the read-only query below with the relevant [task name](references/series-review.md). Inspect previous main and supporting panels separately. Look for [linked observations across reference panels](references/reference-plates.md#从面板之间的对应关系开始). Record the question, unit, readout, main family and alternative in `design.json`. Save the plan before drawing and register the final pair after visual review. Use the installed script path.
+Back up private configuration and install into a clean directory when upgrading. In V5.1, scripts/review.py inspects a single figure or paired PDF and SVG files in one directory. It replaces the old batch_review.py and series_review.py workflow. Pass --min-pt for a required type size and enable strict colour controls when your project needs them. Colour vision simulations need colorspacious. For unrotated opaque single-frame 8-bit grayscale or RGB PNGs, scripts/specimen.py records original pixel windows and provenance. Use native image tools for other bit depths and formats.
 
-```sh
-python -B scripts/batch_review.py --consider distribution
-python -B scripts/batch_review.py --plan design.json --out lab-notebook/F01-plan
-python -B scripts/batch_review.py figures/F01.svg --design lab-notebook/F01-plan/plan.json --out lab-notebook/F01-check --strict-print
-```
+Run development checks from the repository root. The tests cover scientific definitions, mark bindings, assembly and review. The cross-language check requires R and the packages in the tools guide. Compact installations can omit tests and docs.
 
-The default project journal is `lab-notebook/figure-series.json`. Pass the same explicit `--series` file to each command if working directories change. Important figures and repetition signals require a rendered alternative with a different structure and a selection rationale, or a justified exception such as an interval comparison. Failed reviews do not enter the journal. Check the underlying data and rendered pages visually.
-
-With permission to view all locally indexed colour references, run `python scripts/batch_review.py --reference-board lab-notebook/F01-refs.png` to compare equal-size previews and printed swatches. Inspect the original panels for new roles, keep existing group colours and check actual marks in both exports. The typography-only `studio.publication()` context now uses black marks. Pass an explicit palette or colour map for colour figures. For distinct named colours the planning command writes a ready-to-use `colors.json` next to the plan.
-
-Input tables and runnable examples cover [bars](references/bars.md), [composition and flows](references/composition.md), [profiles](references/profile-matrix.md) and [distributions](references/distribution.md). These four CLIs and their Python `render()` functions default to `--edition main`. Request `--edition detail` for a reading copy in a separate directory. Add `--strict-colors` to restrict these four scripts to original swatches, black and white. For a set of figures, prepare a [review plan](references/series-review.md) and run `python scripts/batch_review.py plan.json --out lab-notebook/review-01 --strict-print`. Check the counts and panel assignments, then inspect the rendered plates.
-
-For custom plots, use [a shared style](references/production.md) with Matplotlib and [ggplot2](references/r-plots.md). Inspect an existing pair without registration with `python scripts/batch_review.py Fig.svg --standalone --out proof --strict-print --print-width-mm 89 --fonts Arial`. Substitute the actual placement width and agreed font. Historical examples retain their original typography.
-
-Use `assemble_checked` for new plates or run the command below on an exported SVG. Prepare the [rules](references/style-check.md) from the data and layout before rendering. The checker compares colors, labels, numeric inventories and embedded image digests. Add `bindings` keyed by SVG ID to verify individual labels, interval endpoints and bar vertices. Review any marks outside the declared coverage separately.
-
-```sh
-python scripts/style_guard.py figures/F01.svg lab-notebook/rules/F01.json
-python scripts/layout_guard.py figures/F01.pdf figures/F01.svg --width-mm 180 --report lab-notebook/F01-layout.json
-```
-
-Use `uses` to check ordered SVG marker origins against planned data positions. The second command uses PyMuPDF to compare dimensions and character counts across a single-page PDF and its SVG. Set the intended width, investigate warnings and visually inspect both exports for clipping, collisions and correct legend keys.
+~~~sh
+python -B -m unittest discover -s tests
+python -B tests/interop.py
+~~~
 
 ## Data and artwork
 

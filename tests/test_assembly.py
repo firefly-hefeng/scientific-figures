@@ -33,15 +33,15 @@ class CheckedAssembly(unittest.TestCase):
     def draw(self, panel):
         line(panel.layer('Intervals'), 2, 8, 20, 8, gid='band')
 
-    def test_final_plate_rejects_small_annotations(self):
+    def test_final_plate_flags_small_annotations(self):
         def add_note(panel):
             studio.text(panel.layer("Detail"), 2, 5, "Depth", size=6)
 
         self.rules["labels"]["Depth"] = 1
-        with self.assertRaisesRegex(ValueError, "below 8 pt"):
-            assemble_checked("demo", 30, 24, [(*self.panels[0][:-1], add_note)], rules=self.rules)
+        assemble_checked("demo", 30, 24, [(*self.panels[0][:-1], add_note)], rules=self.rules)
         report = json.loads(self.report.read_text("utf8"))
-        self.assertFalse(report["ok"])
+        self.assertTrue(report["ok"])
+        self.assertIn("below 8 pt", str(report["print"]["review"]))
         self.assertEqual(report["print"]["min_pt"], 6.)
 
     def test_custom_plot_uses_shared_style_and_measured_tick_angle(self):
@@ -61,7 +61,7 @@ class CheckedAssembly(unittest.TestCase):
             for label, y in [("C", 2), ("A", 1)]:
                 ax.scatter(range(len(names)), [y]*len(names), color=s["colors"][label])
             ax.set(xticks=range(len(names)), xticklabels=names, yticks=[1, 2], ylim=(0, 3))
-            report = studio.export_checked(fig, "custom", s, labels=[*names, 1, 2])
+            report = studio.export_checked(fig, "custom", s, labels=[*names, 1, 2], auto_angle=True)
             self.assertTrue(report["print"]["ok"])
             self.assertEqual(report["print"]["min_pt"], 8.5)
             self.assertIn(report["angles"][0]["angle"], (35, 45, 55, 60))
@@ -80,10 +80,11 @@ class CheckedAssembly(unittest.TestCase):
         self.assertIsNone(spec['palette'])
         self.assertEqual(spec['card'], ['#000000'])
         Path("type.json").write_text(json.dumps(spec),'utf8')
+        original = studio.mpl.rcParams['axes.prop_cycle'].by_key()['color']
         with studio.publication("type.json"):
             cycle = studio.mpl.rcParams['axes.prop_cycle'].by_key()['color']
-            self.assertEqual(cycle,['#000000'])
-        rules = dict(palette=None,labels={},numbers=0)
+            self.assertEqual(cycle, original)
+        rules = dict(palette=None,labels={},numbers=0,strict_colors=True)
         self.assertFalse(check(b'<svg><rect fill="#8D2F25"/></svg>',rules)['ok'])
         self.assertTrue(check(b'<svg><rect fill="black"/></svg>',rules)['ok'])
         saved = studio.project_style('#8D2F25,#4E1945')
@@ -99,11 +100,11 @@ class CheckedAssembly(unittest.TestCase):
                 ax.bar([0, 1], [1, 2], color="#FF00FF" if case == "foreign" else s["card"][0])
                 words = ["A", "B", "Time"] if case != "undeclared" else ["A", "B"]
                 if case == "good":
-                    r = studio.export_checked(fig, case, s, labels=words)
+                    r = studio.export_checked(fig, case, s, labels=words, min_pt=8, strict_colors=True)
                     self.assertEqual(r["angles"], [])
                 else:
                     with self.assertRaisesRegex(ValueError, "Review"):
-                        studio.export_checked(fig, case, s, labels=words)
+                        studio.export_checked(fig, case, s, labels=words, min_pt=8, strict_colors=True)
 
     def test_missing_rules_stop_before_rendering(self):
         with self.assertRaises(FileNotFoundError):

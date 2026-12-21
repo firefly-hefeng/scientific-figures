@@ -79,13 +79,17 @@ class Scene:
         self.path([(x+rx*cos(a*pi/20), y+ry*sin(a*pi/20)) for a in range(40)], color, lw, key=key)
 
     def line(self, x, y, u, v, lw=.44, color=K, key=None):
+        if color not in (K, W):
+            # Thin beams must survive a switch to a light reference card.
+            key = key or f'linework-{len(self.shapes)}'
+            self.path([(x,y), (u,v)], width=lw+.64, edge=K, key=key+'-base')
         self.path([(x,y), (u,v)], width=lw, edge=color, key=key)
 
     def arrow(self, x, y, u, v, ink=K, width=.6, tip=1.4):
         angle = atan2(v-y, u-x)
         a, b = cos(angle)*tip, sin(angle)*tip
         self.line(x, y, u-a*.8, v-b*.8, width, ink)
-        self.path([(u,v), (u-a+.4*b,v-b-.4*a), (u-a-.4*b,v-b+.4*a)], ink, 0)
+        self.path([(u,v), (u-a+.4*b,v-b-.4*a), (u-a-.4*b,v-b+.4*a)], ink, .32 if ink != K else 0)
 
     def base(self, panel):
         S.mpl.rcParams['path.simplify'] = False

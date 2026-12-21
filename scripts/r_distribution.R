@@ -63,13 +63,12 @@ make_ridge <- function(data, unit, card, opts) {
   rug <- stats::aggregate(list(count = d$i), d[c("i", "value")], length)
   rug$y <- key$y[rug$i]
   rug$depth <- .13 + .09 * (rug$count - 1) / max(1, max(rug$count) - 1)
-  grey <- if (isTRUE(opts$strict)) "#000000" else opts$tint("#000000", 60)
   counts <- paste0("n = ", key$n)
   p <- ggplot2::ggplot(curves, ggplot2::aes(x, y, group = y)) +
     ggridges::geom_ridgeline(ggplot2::aes(height = height, fill = ink),
                             colour = "black", linewidth = .26) +
-    ggplot2::geom_segment(data = rug, inherit.aes = FALSE, colour = grey,
-      ggplot2::aes(x = value, xend = value, y = y, yend = y - depth), linewidth = .17) +
+    ggplot2::geom_segment(data = rug, inherit.aes = FALSE, colour = "black",
+      ggplot2::aes(x = value, xend = value, y = y, yend = y - depth), linewidth = .24) +
     ggplot2::scale_fill_identity() +
     ggplot2::scale_x_continuous(unit, limits = limits, breaks = x$at, labels = x$labels,
                                 expand = ggplot2::expansion(0)) +
@@ -126,7 +125,7 @@ make_swarm <- function(data, unit, card, opts) {
   for (pitch in c(1.9, 1.7, 1.5, 1.35, 1.2, 1.1)) {
     size <- (pitch - .46) / .75
     p <- canvas + ggbeeswarm::geom_beeswarm(ggplot2::aes(i + .11, value, fill = fill),
-      shape = 21, stroke = .3, size = size, cex = 100 * pitch / w,
+      shape = 21, colour = "black", stroke = .36, size = size, cex = 100 * pitch / w,
       orientation = "x", side = -1, preserve.data.axis = TRUE, priority = "ascending")
     swarm <- ggplot2::ggplot_build(p)$data[[1]]
     delta <- swarm$x - d$i
@@ -146,7 +145,7 @@ make_swarm <- function(data, unit, card, opts) {
   key$median_ink <- figure_foreground(key$box)
   p <- canvas +
     ggplot2::geom_point(data = d, ggplot2::aes(x, value, fill = fill),
-                        shape = 21, stroke = .3, size = size) +
+                        shape = 21, colour = "black", stroke = .36, size = size) +
     ggplot2::geom_rect(data = key, colour = "black", linewidth = .25,
       ggplot2::aes(xmin = box_left, xmax = box_right, ymin = q1, ymax = q3, fill = box)) +
     ggplot2::geom_segment(data = key, linewidth = .5,

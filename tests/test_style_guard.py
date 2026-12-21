@@ -40,7 +40,8 @@ class CheckPlate(unittest.TestCase):
         rules = dict(RULES, tints={'#A8CBD1': ['#257D8B', 40]},
                      appearance={'bar': {'stroke': 'none', 'fill': '#A8CBD1'}})
         self.assertTrue(check(source, rules)['ok'])
-        self.assertFalse(check(source, RULES)['ok'])
+        self.assertTrue(check(source, RULES)['review'])
+        self.assertFalse(check(source, dict(RULES, strict_colors=True))['ok'])
         for attr in (b'stroke="#000000"', b'style="stroke: #257D8B"'):
             altered = source.replace(b'<g transform=', b'<g '+attr+b' transform=', 1)
             self.assertFalse(check(altered, rules)['ok'])
@@ -144,7 +145,7 @@ class CheckPlate(unittest.TestCase):
             (b"</svg>", b'<image href="data:image/png;base64,AA=="/></svg>'),
         ]:
             with self.subTest(after=after):
-                self.assertFalse(check(SVG.replace(before, after), RULES)["ok"])
+                self.assertFalse(check(SVG.replace(before, after), dict(RULES, strict_colors=True))["ok"])
 
     def test_command_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:

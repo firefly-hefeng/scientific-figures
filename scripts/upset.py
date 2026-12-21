@@ -264,7 +264,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
     parser.add_argument("--name", default="UpSet")
-    parser.add_argument("--palette", help="Card name or two comma-separated built-in HEX values for single, shared")
+    parser.add_argument("--palette", help="Card name or two comma-separated HEX values for single, shared")
     parser.add_argument("--color-map", type=Path, help="JSON colour key for single and shared")
     args = parser.parse_args()
     try:

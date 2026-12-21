@@ -113,7 +113,12 @@ class Venn(unittest.TestCase):
             rules = json.loads(Path('lab-notebook/rules/Three.json').read_bytes())
             for i in range(3):
                 stroke = rules['appearance'][f'item0_item0_set-{i}']['stroke']
-                self.assertGreaterEqual(1.05/(.05+luminance(stroke)), 3)
+                # The coloured ring sits on a wider black contour, not on white.
+                rim = rules['appearance'][f'item0_item0_set-{i}-base']
+                self.assertEqual(rim['stroke'], '#000000')
+                self.assertGreater(rim['stroke-width'], rules['appearance'][f'item0_item0_set-{i}']['stroke-width'])
+                self.assertGreaterEqual(1.05/(.05+luminance(rim['stroke'])), 3)
+                self.assertNotEqual(stroke, rim['stroke'])
             self.assertTrue(style_guard.check('figures/Three.svg', rules)['ok'])
             coords[4] = '0'
             path.set('d', ' '.join(coords))

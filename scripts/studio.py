@@ -7,7 +7,7 @@ if 'matplotlib.pyplot' not in sys.modules:
     mpl.use('Agg')
 from pathlib import Path
 from lxml import etree as ET
-import json, hashlib, re, os
+import json, hashlib, re, os, math
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle,Ellipse,Polygon,PathPatch,Circle
 from matplotlib.path import Path as Path2
@@ -55,9 +55,14 @@ def read_style(source):
     if not isinstance(style, dict):
         raise ValueError('Supply a project style exported by studio.py')
     expected = project_style(style.get('palette'), font=style.get('font'))
-    if set(style) != set(expected) or any(
-            style.get(k) != v for k, v in expected.items() if k not in ('colors', 'color_key_sha256')):
-        raise ValueError('Project style changed. Regenerate it with studio.py')
+    sizes = style.get('sizes')
+    if (set(style) != set(expected) or not isinstance(sizes, dict)
+            or set(sizes) != set(expected['sizes']) or style['card'] != expected['card']
+            or style['font'] != expected['font']):
+        raise ValueError('Invalid project style or inconsistent colour card')
+    dims = [*sizes.values(), style['axis_pt'], style['point_pt'], style['cap_pt']]
+    if not all(type(v) in (int, float) and 0 < v < math.inf for v in dims):
+        raise ValueError('Use positive finite physical dimensions')
     table = style.get('colors')
     if (table is None) != (style['color_key_sha256'] is None):
         raise ValueError('Missing colour map or provenance')
@@ -78,9 +83,16 @@ def publication(source=None, *, palette=None, color_map=None, font=None):
     with mpl.rc_context(), warnings.catch_warnings():
         warnings.filterwarnings('error', message='Glyph .* missing from font')
         defaults()
+        sizes = spec['sizes']
         mpl.rcParams.update({'font.family':[spec['font']], 'axes.linewidth':spec['axis_pt'],
+                             'font.size':sizes['label'], 'axes.labelsize':sizes['heading'],
+                             'xtick.labelsize':sizes['label'], 'ytick.labelsize':sizes['label'],
+                             'legend.fontsize':sizes['label'],
                              'lines.markersize':spec['point_pt'], 'errorbar.capsize':spec['cap_pt']/2,
-                             'axes.prop_cycle':mpl.cycler(color=list(spec['colors'].values()) if spec.get('colors') else spec['card'])})
+                             })
+        if spec['palette'] is not None:
+            inks = list(spec['colors'].values()) if spec.get('colors') else spec['card']
+            mpl.rcParams['axes.prop_cycle'] = mpl.cycler(color=inks)
         yield spec
 
 
@@ -120,7 +132,7 @@ def _place_categories(fig):
     return plans
 
 
-def export_checked(fig, base, style, *, labels, bindings=None, appearance=None, tints=None, auto_angle=True):
+def export_checked(fig, base, style, *, labels, bindings=None, appearance=None, tints=None, auto_angle=False, strict_colors=False, min_pt=None, image_sources=None):
     """Check a custom Matplotlib figure against a predeclared inventory at final size."""
     from collections import Counter
     from style_guard import NUMBER, check, serial
@@ -135,7 +147,7 @@ def export_checked(fig, base, style, *, labels, bindings=None, appearance=None, 
     if not planned or not all(planned):
         raise ValueError('Plan the visible labels before exporting')
     nums = [s for s in planned if NUMBER.fullmatch(s)]
-    rules = dict(palette=style['palette'], labels=Counter(planned)-Counter(nums),
+    rules = dict(palette=style['palette'], strict_colors=strict_colors, labels=Counter(planned)-Counter(nums),
                  numbers=len(nums), numeric_values=nums, bindings=bindings or {},
                  appearance=appearance or {}, tints=tints or {})
     angles = _place_categories(fig) if auto_angle else []
@@ -147,15 +159,42 @@ def export_checked(fig, base, style, *, labels, bindings=None, appearance=None, 
     width = fig.get_figwidth()*25.4
     write(fig, base)
     preview(paths['pdf'])
+    if image_sources is not None:
+        from specimen import match_embedded
+        rules['images'] = match_embedded(paths['svg'], image_sources)
     art = check(paths['svg'], rules)
     layout = layout_guard.check(paths['pdf'], paths['svg'], width)
-    audit = layout_guard.print_report(layout, fonts=[style['font']])
+    audit = layout_guard.print_report(layout, min_pt=min_pt)
     result = dict(style=style, angles=angles, rules=rules, artwork=art, layout=layout,
                   print=audit, visual_review='pending')
     paths['json'].write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n','utf8')
     if not art['ok'] or not audit['ok']:
         raise ValueError(f"Review {paths['json']}: {art['errors'] + audit['errors'] + audit['review']}")
     return result
+
+
+def export(fig, base, *, print_width_mm=None, min_pt=None):
+    """Open-ended artwork. Check physical output without a palette or text inventory."""
+    import layout_guard
+    base = Path(base)
+    if base.suffix or not base.name:
+        raise ValueError("Supply a file stem")
+    paths = [base.with_suffix(ext) for ext in ('.pdf','.svg','.png','.json')]
+    if any(p.exists() for p in paths):
+        raise FileExistsError(base)
+    base.parent.mkdir(exist_ok=True,parents=True)
+    if fig.get_layout_engine() is not None:
+        fig.canvas.draw()
+        fig.set_layout_engine('none')
+    with mpl.rc_context({'svg.fonttype':'none','pdf.fonttype':42,'savefig.bbox':None}):
+        write(fig,base)
+    preview(paths[0])
+    layout = layout_guard.check(*paths[:2])
+    report = layout_guard.print_report(layout, print_width_mm=print_width_mm, min_pt=min_pt)
+    paths[-1].write_text(json.dumps(dict(layout=layout,print=report,visual_review='pending'), ensure_ascii=False,indent=2),'utf8')
+    if not report['ok']:
+        raise ValueError(report['errors'])
+    return report
 
 
 def defaults(*, historical=False):
@@ -195,7 +234,7 @@ def write(fig,path):
     tree=ET.parse(str(path.with_suffix('.svg')))
     for node in tree.iter('{'+sv+'}g'):
         key=node.get('id','')
-        if key.startswith('axes_'):
+        if re.fullmatch(r'axes_[1-9][0-9]*', key) and int(key[5:]) <= len(fig.axes):
             ax=fig.axes[int(key.split('_')[1])-1]
             node.set('{'+ink+'}groupmode','layer')
             node.set('{'+ink+'}label',ax.get_label() or key)
@@ -305,7 +344,7 @@ def assemble_checked(name, w, h, panels, make_panel=Panel, *, rules=None, fonts=
     layout = layout_guard.check(svg.with_suffix('.pdf'), svg, w)
     # Pure artwork may have no text. Any declared or visible type must pass at final size.
     if layout['text_spans'] or report['labels'] or rules.get('numbers'):
-        audit = layout_guard.print_report(layout, fonts=[_family()] if fonts is None else fonts)
+        audit = layout_guard.print_report(layout, fonts=fonts)
         report['print'] = audit
         report['errors'].extend(audit['errors'])
     else:

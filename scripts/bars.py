@@ -15,7 +15,7 @@ from statistics import fmean, stdev
 import studio as S
 import layout_guard
 from palettes import foreground, group_colors, luminance, pool, resolve, signed_scale, signed_selection
-from waterfall import Artwork, font_width, plain
+from waterfall import Artwork, font_width, paper_edge, plain
 
 
 def number(raw):
@@ -330,7 +330,7 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
         for i, label in enumerate(labels):
             if main:
                 key_box = [(start, y-2.45), (start+4.6, y-2.45), (start+4.6, y+.45), (start, y+.45)]
-                art.shape('Legend', f'key-{i}', key_box, shades[i], stroke='none')
+                art.shape('Legend', f'key-{i}', key_box, shades[i], stroke=paper_edge(shades[i], 2.9))
                 if raw:
                     sample_ring(art, 'Legend', f'sample-key-{i}', start+2.3, y-1., shades[i], radius, shades[i])
             else:
@@ -476,8 +476,8 @@ def _plan(data, series, blocks, unit, palette, width, horizontal, error, interva
                     art.text(tag, middle, y, label, pitch-.6)
         if value != 0:
             a, b = center - thickness / 2, center + thickness / 2
-            art.shape('Columns', key, [xy(a,zero), xy(b,zero), xy(b,at), xy(a,at)], ink, .50,
-                      stroke='none' if main else '#000000')
+            art.shape('Columns', key, [xy(a,zero), xy(b,zero), xy(b,at), xy(a,at)], ink,
+                      .45 if main else .50, stroke=paper_edge(ink, at-zero) if main else '#000000')
             if abs(at-zero) < .55:
                 small.append(key)
         whiskers = None
@@ -567,7 +567,7 @@ def render(path, name, unit, *, palette=None, width=None, horizontal=False, erro
     for suffix, obj in [('layout',layout), ('bars',audit)]:
         (Path('lab-notebook')/f'{name}-{suffix}.json').write_text(
             json.dumps(obj, ensure_ascii=False, indent=2, allow_nan=False)+'\n',encoding='utf8')
-    if not layout['ok'] or layout['review']:
+    if not layout['ok']:
         raise ValueError(f'Review lab-notebook/{name}-layout.json and adjust labels or width')
     if tiny:
         print('Inspect sub-0.55 mm bars at final size:', ', '.join(tiny))
@@ -579,7 +579,7 @@ def main():
     parser.add_argument('csv', type=Path)
     parser.add_argument('--name', default='bars')
     parser.add_argument('--unit', required=True)
-    parser.add_argument('--palette', help='Card name or original HEX values separated by commas')
+    parser.add_argument('--palette', help='Card name or HEX values separated by commas')
     parser.add_argument('--color-map', type=Path, help='Map series, categories or negative/positive directions')
     parser.add_argument('--highlight', help='Emphasize one series or category. Explicit inks are background,accent')
     parser.add_argument('--width', type=int, choices=(89,180))

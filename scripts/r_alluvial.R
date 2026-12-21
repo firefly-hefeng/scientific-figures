@@ -79,9 +79,11 @@ make_alluvial <- function(data, unit, card, opts) {
         id = match(lodes$alluvium, order(-n)), tone = ribbons[paths[lodes$alluvium, 1]])
     fig <- ggplot2::ggplot(bands, aes(x = x, y = y, ymin = lo, ymax = hi, group = id,
                                       alluvium = id, fill = tone)) +
-        ggalluvial::geom_alluvium(stat = "identity", width = block, alpha = 1,
-              curve_type = "spline", knot.pos = .34, colour = "white", linewidth = .24) +
+        ggalluvial::geom_alluvium(aes(colour = figure_foreground(tone)),
+              stat = "identity", width = block, alpha = 1, outline.type = "full",
+              curve_type = "spline", knot.pos = .34, linewidth = .24) +
         ggplot2::scale_fill_identity() +
+        ggplot2::scale_colour_identity() +
         ggplot2::coord_cartesian(xlim = c(0, width), ylim = c(0, height), expand = FALSE) +
         ggplot2::theme_void(base_family = opts$font) +
         ggplot2::theme(plot.margin = grid::unit(rep(0, 4), "mm"))
@@ -95,7 +97,8 @@ make_alluvial <- function(data, unit, card, opts) {
     }
     rect <- function(x, y, w, h, fill) {
         fig <<- fig + ggplot2::annotate("rect", xmin = x - w/2, xmax = x + w/2,
-            ymin = y - h/2, ymax = y + h/2, fill = fill, colour = "white", linewidth = .24)
+            ymin = y - h/2, ymax = y + h/2, fill = fill,
+            colour = figure_foreground(fill), linewidth = .24)
     }
     text(axes, top + 4.1, stages, 9.5)
     text(left - 2, top + 6.0, unit, 8.2, align = 1)
@@ -126,7 +129,7 @@ make_alluvial <- function(data, unit, card, opts) {
         data.frame(x = tx[i], y = ty[cumsum(run$lengths)] + (run$lengths - 1) * row / 2,
                    state = run$values, span = run$lengths)
     }))
-    rect(runs$x, runs$y, slot - .2, runs$span * row, colors[runs$state])
+    rect(runs$x, runs$y, slot, runs$span * row, colors[runs$state])
     text(runs$x, runs$y, code[runs$state], 8.2, ink[runs$state])
     list(width = width, height = height, draw = function() print(fig), labels = labels,
          evidence = list(stages = stages, states = states, total = total, codes = code, colors = colors,

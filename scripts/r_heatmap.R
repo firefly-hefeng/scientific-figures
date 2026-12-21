@@ -93,6 +93,7 @@ make_heatmap <- function(data, unit, card, opts) {
                 row_dend_reorder = FALSE, column_dend_reorder = FALSE,
                 row_dend_gp = grid::gpar(lwd = .76), column_dend_gp = grid::gpar(lwd = .76),
                 rect_gp = grid::gpar(col = "#FFFFFF", lwd = .75),
+                border_gp = grid::gpar(col = "#000000", lwd = .7),
                 cell_fun = function(j, i, xx, yy, w, h, fill) {
                     grid::grid.text(cells[ix[i], j], xx, yy, gp = gp(8.2, col = figure_foreground(fill)))
                 })
@@ -119,7 +120,7 @@ make_heatmap <- function(data, unit, card, opts) {
         origin <- (width - span + title - missing) / 2
         grid::grid.text(unit, mm(origin - 4), mm(7), just = "right", gp = heading)
         grid::grid.rect(mm(origin + (1:6 - .5) * span / 6), mm(7), mm(span / 6), mm(3),
-                        gp = grid::gpar(fill = inks, col = NA))
+                        gp = grid::gpar(fill = inks, col = "#000000", lwd = .7))
         grid::grid.text(ticks, mm(origin + 0:6 * span / 6), mm(3), gp = gp(8.2))
         if (length(partial)) grid::grid.text("\u00d7 Missing", mm(origin + span + 4), mm(7),
                                               just = "left", gp = gp())

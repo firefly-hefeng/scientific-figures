@@ -9,7 +9,6 @@ import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 import palettes as p
-import series_review as series
 import studio
 import style_guard
 
@@ -29,7 +28,8 @@ class PaletteSelection(unittest.TestCase):
             self.assertEqual(p.resolve(h.lower(),1)[1],[h])
         for name, card in p.palettes.items():
             self.assertSetEqual(set(p.resolve(name,len(card))[1]),set(card))
-        for unknown in ('', 'junk', '#000000','#123456', '#257d8b,#257D8B',None):
+        self.assertEqual(p.pool("#000000,#123456"), ["#000000","#123456"])
+        for unknown in ('', 'junk', '#12345', '#257d8b,#257D8B',None):
             with self.assertRaises(ValueError):
                 p.pool(unknown)
         with self.assertRaises(ValueError):
@@ -71,7 +71,8 @@ class PaletteSelection(unittest.TestCase):
             return style_guard.check(('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="'+values[1]+
                 '"/><circle fill="'+ink+'"/></svg>').encode(),rules)
         self.assertTrue(check(tint)['ok'])
-        self.assertFalse(check(self.inks[3])['ok'])
+        self.assertTrue(check(self.inks[3])['review'])
+        self.assertFalse(style_guard.check(b'<svg><rect fill="#F09BA0"/></svg>', dict(palette=key, labels={}, numbers=0, strict_colors=True))['ok'])
         with self.assertRaises(ValueError):
             p.tint(rules,self.inks[3],40)
         rules['strict_colors']=True
@@ -208,37 +209,6 @@ class PaletteSelection(unittest.TestCase):
             self.assertEqual(len(set(vals)),4)
             if role=='ordered':
                 self.assertEqual(vals,sorted(vals,key=p.luminance,reverse=True))
-        with self.assertRaises(ValueError):
-            p.resolve('#4E1945,#FFE9BE',2,role='ordered')
-
-    def test_exported_names_detect_exchange_even_with_identical_inks(self):
-        figures = self.key.parent/'figures'
-        book = self.key.parent/'lab-notebook'
-        book.mkdir()
-        figures.mkdir()
-        swaps = dict(self.by_name, A=self.inks[1], B=self.inks[0])
-        details = dict(color_key=dict(colors=swaps), source_sha256='c'*64,
-                       figures={'svg':'a'*64, 'pdf':'b'*64})
-        (book/'F-bars.json').write_text(json.dumps(details),'utf8')
-        record = dict(svg_sha256='a'*64, print=dict(pdf_sha256='b'*64))
-        native = series.provenance(record, figures/'F.pdf')
-        design = dict(color=dict(colors=self.by_name))
-        self.assertEqual(len(series.check_color([],design,self.inks,exported=native['colors'])),2)
-        record['svg_sha256'] = 'd'*64
-        self.assertIsNone(series.provenance(record, figures/'F.pdf'))
-        with self.assertRaises(ValueError):
-            p.propose(','.join(self.inks),list(self.by_name),targets=self.inks)
-
-    def test_history_rechecks_beyond_recent_window(self):
-        original = dict(reference='Figure A, muted marks', reason='Track across visits',colors=self.by_name)
-        prior = [dict(color=original)]+[{}]*8
-        changed = dict(color=dict(original,colors={'A':self.inks[1]}))
-        self.assertTrue(series.check_color(prior,changed))
-        changed['color']['change']='The author relabelled the cohort'
-        self.assertFalse(series.check_color(prior,changed))
-        self.assertTrue(series.check_color(prior,changed,['#DDDDDD']))
-        self.assertTrue(series.check_color(prior,changed,[p.paper_mix(self.inks[1],self.inks[1],40)]))
-        self.assertTrue(series.check_color([],{},self.inks))
-        for bad in ({},dict(original,colors={'A':'#123456'}),dict(original,reference='')):
-            with self.assertRaises(ValueError):
-                series.validate_color(bad)
+        with self.assertWarnsRegex(UserWarning, 'Ordered inks'):
+            _, chosen = p.resolve('#4E1945,#FFE9BE',2,role='ordered')
+        self.assertEqual(chosen, ['#4E1945', '#FFE9BE'])

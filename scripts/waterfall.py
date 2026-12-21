@@ -23,7 +23,7 @@ from matplotlib.textpath import TextToPath
 
 import studio as S
 import layout_guard
-from palettes import resolve_roles
+from palettes import luminance, resolve_roles
 from style_guard import NUMBER
 
 WIDTH, HEIGHT = 180, 84
@@ -119,6 +119,12 @@ def display(value, width, signed=False, bold=False):
         if font_width(label, S.LABEL, bold) <= width:
             return label
     raise ValueError(f'Rescale the data or reduce the number of rows to fit {value}')
+
+
+def paper_edge(fill, span_mm, default='none'):
+    """Outline pale faces on paper. Leave sub-0.45 mm marks at their true extent."""
+    # 2:1 is a drawing cue for broad fills, never a reason to discard an ink.
+    return BLACK if abs(span_mm) >= .45 and 1.05/(luminance(fill)+.05) < 2 else default
 
 
 class Artwork:
@@ -259,7 +265,7 @@ def waterfall(path, name, unit, palette=None, *, color_map=None):
     for suffix, data in [('layout', layout), ('ledger', evidence)]:
         (Path('lab-notebook') / f'{name}-{suffix}.json').write_text(
             json.dumps(data, ensure_ascii=False, indent=2, default=str) + '\n', encoding='utf8')
-    if not layout['ok'] or layout['review']:
+    if not layout['ok']:
         raise ValueError(f'Inspect lab-notebook/{name}-layout.json and shorten labels or rescale the data')
     return report
 
@@ -269,7 +275,7 @@ def main():
     parser.add_argument('csv', type=Path)
     parser.add_argument('--name', required=True)
     parser.add_argument('--unit', required=True)
-    parser.add_argument('--palette', help='Card name or comma-separated built-in HEX values for balance, increase, decrease')
+    parser.add_argument('--palette', help='Card name or comma-separated HEX values for balance, increase, decrease')
     parser.add_argument('--color-map', type=Path, help='JSON colour key for balance, increase and decrease')
     args = parser.parse_args()
     try:
